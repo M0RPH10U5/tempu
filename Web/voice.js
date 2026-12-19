@@ -59,7 +59,45 @@ function vocalNote(m) {
   let i = Math.round(m);
   return vocalKeys[(i + 120) % 12] + (Math.floor(i / 12) - 1);
 }
-function inferVocalKey(s) {
+// Sample across the arrangement, including clip transposition and source offsets.
+// Bound pitch analysis on large sessions and ignore the take we are editing.
+function backingNotes(s, audio, exclude) {
+  const weights = Array(12).fill(0);
+  const parts = s.tracks.map((t, i) => ({ t, i })).filter(({ t, i }) =>
+    i !== exclude && t.asset && audio[i] && t.gain && !t.mute && !t.vocal &&
+    !/\b(kick|snare|drums?|hats?|percussion|clap|noise|fills?|vocals?|voice|tick)\b/i.test(t.name)
+  ).sort((a, b) => b.t.gain - a.t.gain).slice(0, 12);
+  for (const { t, i } of parts) {
+    const b = audio[i], data = b.getChannelData(0);
+    // A prime number avoids hitting the same beat in every repeated phrase.
+    const steps = 31;
+    const length = t.clips.reduce((n, c) => n + c[1], 0);
+    for (let step = 0; step < steps; step++) {
+      let elapsed = length * (step + 0.5) / steps;
+      for (const c of t.clips) {
+        if (elapsed >= c[1]) {
+          elapsed -= c[1];
+          continue;
+        }
+        const gain = t.gain * gainAt(c, elapsed) * levelAt(t.volume, c[0] + elapsed);
+        if (!gain) break;
+        const speed = clipSpeed(t, c);
+        const pos = ((c[2] + elapsed * speed) * 60 / s.bpm * b.sampleRate) % b.length;
+        const frame = Math.floor(c[7] ? b.length - 1 - pos : pos);
+        const offset = Math.max(0, frame - 2048);
+        const note = pitchAt(data, offset, b.sampleRate) ??
+          (b.numberOfChannels > 1 ? pitchAt(b.getChannelData(1), offset, b.sampleRate) : null);
+        if (note !== null) {
+          const midi = note + Math.round(12 * Math.log2(speed));
+          weights[(midi + 120) % 12] += gain;
+        }
+        break;
+      }
+    }
+  }
+  return weights;
+}
+function inferVocalKey(s, audio = [], exclude = -1) {
   const weights = Array(12).fill(0);
   for (let t of s.tracks) {
     if (t.mute || t.asset || /kick|hat|snare|noise|drum/i.test(t.voice))
@@ -67,7 +105,13 @@ function inferVocalKey(s) {
     for (const [, p, n, v] of t.notes)
       weights[p % 12] += n * v * (p < 52 ? 2 : 1);
   }
-  if (weights.filter(Boolean).length < 3) return null;
+  const fromAudio = weights.filter(Boolean).length < 3;
+  if (fromAudio) {
+    const notes = backingNotes(s, audio, exclude);
+    const total = notes.reduce((a, b) => a + b, 0);
+    if (total < 1 || notes.filter(w => w > total * 0.04).length < 3) return null;
+    weights.splice(0, 12, ...notes);
+  }
   let best = null;
   for (const scale of ['major', 'minor'])
     for (let root = 0; root < 12; root++) {
@@ -82,6 +126,11 @@ function inferVocalKey(s) {
         }, 0);
       if (!best || score > best.score) best = { root, scale, score };
     }
+  if (fromAudio) {
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (best.score < total * 0.8) return null;
+    best.source = 'audio';
+  }
   return best;
 }
 function vocalStyle(q, v) {
@@ -176,6 +225,14 @@ async function recoverTake() {
     busy = false;
   }
 }
+function auditionMix(session, audio, index, take, rendered, withSong) {
+  const lead = { ...take, mute: false, solo: false };
+  if (!withSong) return [{ ...session, tracks: [lead] }, [rendered]];
+  // Respect the backing mix while always auditioning the selected take once.
+  const tracks = session.tracks.map((t, i) => i === index ? lead
+    : { ...t, mute: !audible(t, session), solo: false });
+  return [{ ...session, tracks }, audio.map((b, i) => i === index ? rendered : b)];
+}
 function voicePanel(editing = false, brief = '', io = bridge) {
   if (locked() || $('modal').open) return;
   if (editing && !track()?.asset) return toast('Select an audio layer first.');
@@ -195,7 +252,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
       initial = validateVocal(JSON.parse(localStorage.vocalChain || '{}'));
     } catch {}
   Object.assign(v, initial);
-  const guessed = inferVocalKey(song);
+  const guessed = inferVocalKey(song, buffers, editing ? selectedIndex : -1);
   if (brief && guessed && v.scale === 'chromatic') {
     v.root = guessed.root;
     v.scale = guessed.scale;
@@ -208,6 +265,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     leaving = false,
     saving = false,
     agentBusy = false,
+    rehearsalTimer,
     timer,
     backing,
     commitRef,
@@ -232,7 +290,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
  <div class="vline"><label><input type="checkbox" id="vMonitor">Monitor in headphones</label><input id="vGain" type="range" min="0" max="85" value="30" aria-label="Monitor volume" disabled>${btn('vConnect', 'Check input', 'outline')}</div>`
  }
  <div class="vline"><b>Vocal chain</b><div class="vgroup"><select id="vRoot" aria-label="Key">${options(vocalKeys.map((x, i) => [i, x]))}</select><select id="vScale" aria-label="Scale">${options(Object.entries({ chromatic: 'Chromatic', major: 'Major', minor: 'Minor', pentatonic: 'Minor pentatonic', harmonic: 'Harmonic minor' }))}</select>
- ${guessed ? btn('vGuess', 'Use ' + vocalKeys[guessed.root] + ' ' + guessed.scale, '', 'Estimate from MIDI layers') : ''}</div></div>
+ ${guessed ? btn('vGuess', 'Use ' + vocalKeys[guessed.root] + ' ' + guessed.scale, '', guessed.source === 'audio' ? 'Estimate from backing audio. Confirm by ear.' : 'Estimate from MIDI layers') : ''}</div></div>
  <div class="vpresets">${Object.keys(rackPresets)
    .map((n, i) => btn('vPreset' + i, n))
    .join('')}</div>
@@ -249,8 +307,8 @@ function voicePanel(editing = false, brief = '', io = bridge) {
   const footer = document.createElement('div');
   footer.className = 'vfoot';
   footer.innerHTML = editing
-    ? `${btn('vPreview', icon('play') + ' Preview')}${btn('vDry', 'Hear dry')}${btn('vApply', 'Apply to layer', 'light')}`
-    : `<label>Length <select id="vBars"><option value="0">Free · 5 min max</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option></select></label><small>Dry audio preserved</small>${btn('vCommit', 'Record', 'recBtn')}`;
+    ? `<label><input id="vMix" type="checkbox" ${session.tracks.length > 1 ? 'checked' : 'disabled'}> With song</label>${btn('vPreview', 'Hear FX')}${btn('vDry', 'Hear dry')}${btn('vStop', 'Stop')}${btn('vApply', 'Apply to layer', 'light')}`
+    : `<label>Length <select id="vBars"><option value="0">Free · 5 min max</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option></select></label>${song.tracks.length ? btn('vRehearse', 'Rehearse', 'outline', 'Play backing without recording') : '<small>Dry audio preserved</small>'}${btn('vCommit', 'Record', 'recBtn')}`;
   dialog.appendChild(footer);
   const say = (message) => {
     if (!leaving) $('vStatus').textContent = message;
@@ -322,6 +380,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
         : armed
           ? 'Stop & keep take'
           : 'Record';
+    if ($('vRehearse')) $('vRehearse').disabled = armed || saving || working || !!commitRef;
     $('vCommit').disabled = working || saving || agentBusy;
     $('vConnect').disabled = armed || saving || working || !!commitRef;
     $('vMonitor').disabled = working || saving || !!commitRef;
@@ -360,7 +419,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
             vocalInstructions +
             ' Current settings: ' +
             JSON.stringify(v) +
-            ' MIDI key hint: ' +
+            ' Estimated backing key: ' +
             JSON.stringify(guessed) +
             ' Request: ' +
             q,
@@ -405,6 +464,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     footer.remove();
     $('close').disabled = false;
     if (!editing) {
+      clearTimeout(rehearsalTimer);
       io('micCancel').catch(() => {});
       localStorage.vocalChain = JSON.stringify(v);
     }
@@ -414,6 +474,8 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     say(
       'Audition the selected layer from the playhead. Use chat for edits confined to selected clips.',
     );
+    on('vStop', stopPreview);
+    $('vMix').onchange = stopPreview;
     async function hear(dry) {
       stopPreview();
       const id = revision;
@@ -427,19 +489,17 @@ function voicePanel(editing = false, brief = '', io = bridge) {
         const from = t.clips.some(([a, n]) => a <= start && a + n > start)
           ? start
           : (selectedClip()?.[0] ?? t.clips[0]?.[0] ?? 0);
+        const mix = $('vMix').checked;
+        const [score, sources] = auditionMix(session, buffers, selectedIndex, t, b, mix);
         preview = graph(
           ctx,
-          { ...song, tracks: [{ ...t, mute: false, solo: false }] },
-          [b],
+          score,
+          sources,
           from,
           Math.min(song.bars * 4, from + 24),
           ctx.currentTime + 0.03,
         );
-        say(
-          dry
-            ? 'Playing dry source with track mix.'
-            : 'Playing processed vocal. Move a control to stop.',
-        );
+        say((dry ? 'Dry take' : 'Vocal FX') + (mix ? ' with song.' : ' solo.') + ' Track mix retained.');
       } catch (e) {
         caught(e);
       }
@@ -551,6 +611,33 @@ function voicePanel(editing = false, brief = '', io = bridge) {
       draw();
     }
   }
+  function stopRehearsal() {
+    clearTimeout(rehearsalTimer);
+    stopPreview();
+    if (!leaving && $('vRehearse')) $('vRehearse').textContent = 'Rehearse';
+  }
+  if ($('vRehearse')) on('vRehearse', async () => {
+    if (preview) {
+      stopRehearsal();
+      say('Rehearsal stopped. No take saved.');
+      return;
+    }
+    stopRehearsal();
+    const id = revision;
+    try {
+      const end = session.bars * 4;
+      if (start >= end) return say('Move the playhead inside the song to rehearse.');
+      await ctx.resume();
+      if (leaving || revision !== id || armed || working) return;
+      preview = graph(ctx, session, buffers, start, end, ctx.currentTime + 0.04);
+      $('vRehearse').textContent = 'Stop rehearsal';
+      say('Backing only. Use headphones before enabling Monitor. Nothing is being recorded.');
+      rehearsalTimer = setTimeout(stopRehearsal, 50 + (end - start) * 60000 / session.bpm);
+    } catch (e) {
+      stopRehearsal();
+      caught(e);
+    }
+  });
   on('vConnect', () => task(() => (stream ? disconnect() : connect())));
   $('vMonitor').onchange = () =>
     task(async () => {
@@ -608,6 +695,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     armed || commitRef
       ? finishTake()
       : task(async () => {
+          stopRehearsal();
           await ctx.resume();
           await connect();
           if (leaving) return;
@@ -731,6 +819,9 @@ async function voiceCheck(wait) {
   };
   head = 4;
   voicePanel(false, 'Hard tune in A major', fake);
+  await $('vRehearse').onclick();
+  check($('vRehearse').textContent === 'Stop rehearsal' && limit === undefined,
+    'Rehearsal must play without arming a take');
   $('vBacking').checked = false;
   $('vBars').value = '2';
   $('vCommit').click();
@@ -754,6 +845,12 @@ async function voiceCheck(wait) {
     'Processed length changed',
   );
   voicePanel(true);
+  check($('vMix').checked, 'Voice preview should include backing');
+  await $('vPreview').onclick();
+  check($('vStatus').textContent.includes('Vocal FX with song'), 'FX preview failed');
+  await $('vDry').onclick();
+  check($('vStatus').textContent.includes('Dry take with song'), 'Dry preview failed');
+  $('vStop').click();
   $('vPreset0').click();
   $('vApply').click();
   for (let i = 0; i < 10 && $('modal').open; i++) await wait();

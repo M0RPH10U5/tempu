@@ -128,3 +128,45 @@ test('timing correction trims or delays without rewriting audio', () => {
     assert.ok(!t.vocal);
   }
 });
+
+test('audio key hint follows edited clip pitches and skips vocals, percussion and silence', () => {
+  const ctx = vm.createContext({});
+  for (const file of ['song', 'analysis', 'regions', 'voice', 'audio']) {
+    ctx.AudioContext = class {};
+    ctx.setInterval = () => {};
+    vm.runInContext(fs.readFileSync(__dirname + '/../Web/' + file + '.js', 'utf8'), ctx);
+  }
+  const rate = 44100;
+  const tones = [57, 60, 64, 57];
+  const samples = Float32Array.from({ length: rate * 4 }, (_, i) =>
+    Math.sin(2 * Math.PI * 440 * 2 ** ((tones[Math.floor(i/rate)] - 69) / 12) * i / rate));
+  const audio = [{ sampleRate: rate, getChannelData: () => samples, length: samples.length }];
+  const t = { name: 'Bass', notes: [], asset: 'test', gain: 1, rate: 1, clips: [[0, 8, 0]] };
+  const s = { tracks: [t], bpm: 120 };
+  const hint = () => ctx.inferVocalKey(s, audio);
+  assert.equal(hint().root, 9);
+  assert.equal(hint().scale, 'minor');
+  assert.equal(hint().source, 'audio');
+  t.clips[0] = [0, 8, 0, 1, 0, 0, 1];
+  assert.equal(hint().root, 10);
+  assert.equal(ctx.inferVocalKey(s, audio, 0), null);
+  for (const name of ['Vocal 1', 'Kick']) {
+    t.name = name;
+    assert.equal(hint(), null);
+  }
+  t.name = 'Keys';
+  samples.fill(0);
+  assert.equal(hint(), null);
+});
+
+test('in-mix preview replaces the dry lane exactly once and respects backing solos', () => {
+  const ctx = vm.createContext({ audible: t => t.solo && !t.mute });
+  vm.runInContext(fs.readFileSync(__dirname + '/../Web/voice.js', 'utf8'), ctx);
+  const s = { tracks: [{solo:true}, {mute:true}, {}] }, audio = ['piano','dry','drums'];
+  const [preview, sources] = ctx.auditionMix(s, audio, 1, s.tracks[1], 'wet', true);
+  assert.deepEqual(sources, ['piano','wet','drums']);
+  assert.deepEqual(preview.tracks.map(t => t.mute), [false,false,true]);
+  assert.equal(s.tracks[1].mute, true);
+  assert.equal(audio[1], 'dry');
+  assert.equal(ctx.auditionMix(s, audio, 1, s.tracks[1], 'wet', false)[1].length, 1);
+});
