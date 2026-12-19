@@ -163,7 +163,9 @@ function synth(t, beat) {
   }
   return b;
 }
-async function sound(t, bpm) {
+// Key the actual decoded buffer, not a mutable track or its timeline index.
+const decodedKeys = new WeakMap();
+async function sound(t, bpm, reusable) {
   const key = JSON.stringify(
     t.asset
       ? [t.asset, t.reverse, t.vocal]
@@ -189,6 +191,7 @@ async function sound(t, bpm) {
           ].map((k) => t[k]),
         ],
   );
+  if (reusable?.has(key)) return reusable.get(key);
   if (cache.has(key)) return cache.get(key);
   let b,
     beat = 60 / bpm;
@@ -211,6 +214,7 @@ async function sound(t, bpm) {
   } else b = synth(t, beat);
   if (t.reverse)
     for (let i = 0; i < b.numberOfChannels; i++) b.getChannelData(i).reverse();
+  decodedKeys.set(b, key);
   // Auditioning many chains on a long recording should not retain every render.
   const size = (buffer) => buffer.length * buffer.numberOfChannels * 4;
   let bytesUsed = size(b);
@@ -224,10 +228,21 @@ async function sound(t, bpm) {
   cache.set(key, b);
   return b;
 }
-async function prepare(s) {
+async function prepare(s, current = buffers) {
+  // The audition cache can only hold a few long stems. Reuse the live session
+  // even after eviction so a mute never decodes a second copy of the song.
+  const reusable = new Map();
+  for (const buffer of current) {
+    const key = decodedKeys.get(buffer);
+    if (key !== undefined) reusable.set(key, buffer);
+  }
   // Bound the number of simultaneous base64, PCM and decoded copies of long stems.
   const result = [];
-  for (const track of s.tracks) result.push(await sound(track, s.bpm));
+  for (const track of s.tracks) {
+    const buffer = await sound(track, s.bpm, reusable);
+    reusable.set(decodedKeys.get(buffer), buffer);
+    result.push(buffer);
+  }
   return result;
 }
 function audible(t, s) {
@@ -247,6 +262,27 @@ function backwards(buffer) {
   }
   reverseCache.set(buffer, out);
   return out;
+}
+// Keep future clips as metadata instead of constructing hundreds of Web Audio
+// sources on the play button's event handler. Offline renders still queue all.
+function clipQueue(context, events, live) {
+  events.sort((a, b) => a.time - b.time);
+  let cursor = 0, timer;
+  function pump() {
+    const now = context.currentTime;
+    const horizon = live ? now + 2.5 : Infinity;
+    while (cursor < events.length && events[cursor].time <= horizon) {
+      events[cursor++].schedule(now);
+    }
+  }
+  pump();
+  if (cursor < events.length) {
+    timer = setInterval(() => {
+      pump();
+      if (cursor === events.length) clearInterval(timer);
+    }, 200);
+  }
+  return () => clearInterval(timer);
 }
 function graph(context, s, bufs, from, to, when, only = -1) {
   const beat = 60 / s.bpm,
@@ -276,6 +312,7 @@ function graph(context, s, bufs, from, to, when, only = -1) {
   } else {
     limiter.connect(context.destination);
   }
+  const events = [];
   let nodes = s.tracks.map((t, i) => {
     const gain = context.createGain(),
       pan = context.createStereoPanner(),
@@ -320,45 +357,56 @@ function graph(context, s, bufs, from, to, when, only = -1) {
       let a = Math.max(start, from),
         z = Math.min(start + length, to);
       if (z <= a) continue;
-      let src = context.createBufferSource(),
-        gate = context.createGain(),
-        begin = when + (a - from) * beat,
-        end = when + (z - from) * beat;
-      src.buffer = c[7] ? backwards(bufs[i]) : bufs[i];
-      src.loop = true;
-      const speed = clipSpeed(t, c);
-      src.playbackRate.value = speed;
-      const rampIn = Math.min((end - begin) / 3, 0.003),
-        rampOut = Math.min((end - begin) / 3, 0.006);
-      gate.gain.setValueAtTime(0, begin);
-      const points = [
-        begin + rampIn,
-        when + (start + fadeIn - from) * beat,
-        when + (start + length - fadeOut - from) * beat,
-        end - rampOut,
-      ]
-        .filter((x) => x >= begin + rampIn && x <= end - rampOut)
-        .sort((a, b) => a - b);
-      for (const p of points)
-        gate.gain.linearRampToValueAtTime(
-          gainAt(c, (p - when) / beat + from - start),
-          p,
-        );
-      gate.gain.linearRampToValueAtTime(0, end);
-      src.connect(gate).connect(filter);
-      src.start(
-        begin,
-        ((offset + (a - start) * speed) * beat) % src.buffer.duration,
-      );
-      src.stop(end);
-      sources.push(src);
+      events.push({
+        time: when + (a - from) * beat,
+        schedule(now) {
+          // A late timer (e.g. after sleep) skips elapsed audio rather than
+          // playing missed starts together.
+          const at = context === output ? Math.max(a, from + (now - when) / beat) : a;
+          if (at >= z) return;
+          let src = context.createBufferSource(),
+            gate = context.createGain(),
+            begin = when + (at - from) * beat,
+            end = when + (z - from) * beat;
+          src.buffer = c[7] ? backwards(bufs[i]) : bufs[i];
+          src.loop = true;
+          const speed = clipSpeed(t, c);
+          src.playbackRate.value = speed;
+          const rampIn = Math.min((end - begin) / 3, 0.003),
+            rampOut = Math.min((end - begin) / 3, 0.006);
+          gate.gain.setValueAtTime(0, begin);
+          const points = [
+            begin + rampIn,
+            when + (start + fadeIn - from) * beat,
+            when + (start + length - fadeOut - from) * beat,
+            end - rampOut,
+          ]
+            .filter((x) => x >= begin + rampIn && x <= end - rampOut)
+            .sort((a, b) => a - b);
+          for (const p of points)
+            gate.gain.linearRampToValueAtTime(
+              gainAt(c, (p - when) / beat + from - start),
+              p,
+            );
+          gate.gain.linearRampToValueAtTime(0, end);
+          src.connect(gate).connect(filter);
+          src.start(
+            begin,
+            ((offset + (at - start) * speed) * beat) % src.buffer.duration,
+          );
+          src.stop(end);
+          sources.push(src);
+        },
+      });
     }
     return { sources, gain, pan, filter, send, meter, delay };
   });
+  const cancel = clipQueue(context, events, context === output);
   return {
     nodes,
     meters,
     stop() {
+      cancel();
       master.disconnect();
       limiter.disconnect();
       for (const n of nodes) {
@@ -386,7 +434,22 @@ function liveMix() {
 // Keep recording, previews and decoded assets independent of the hardware stream.
 let output = null, failedChecks = 0, lastClock = 0, retries = 0;
 const samples = new Float32Array(2048);
+let idleClose;
+function pauseTransport() {
+  // Read the device clock even if drawing the last frame was delayed.
+  if (playing && active.length) updateTransport();
+  const warm = active.length > 0 && output?.state === 'running';
+  halt(warm);
+  if (warm) {
+    const pausedVersion = version;
+    idleClose = setTimeout(() => {
+      if (version === pausedVersion && !playing) halt();
+    }, 15000);
+  }
+  paintTransport();
+}
 function halt(keepOutput = false) {
+  clearTimeout(idleClose);
   version++;
   active.forEach((g) => g.stop());
   active = [];
@@ -500,7 +563,7 @@ function updateTransport() {
   if (playing && active.length) {
     const beat = 60 / song.bpm,
       [a, z] = range();
-    head = Math.max(0, (output.currentTime - origin) / beat);
+    head = Math.max(head, (output.currentTime - origin) / beat);
     if (cycle && active.length === 1 && head > z - 0.4 / beat)
       active.push(graph(output, song, buffers, a, z, origin + z * beat));
     if (head >= z) {

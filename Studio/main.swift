@@ -17,6 +17,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
   lazy var mic = MicController()
   var window: NSWindow!
   var web: WKWebView!
+  private var lastRecovery: TimeInterval?
   func applicationDidFinishLaunching(_ note: Notification) {
     do {
       if testing || reviewBuild {
@@ -134,9 +135,12 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
       window.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
     }
+    loadStudio()
+    if testing { DispatchQueue.main.asyncAfter(deadline: .now() + 420) { exit(2) } }
+  }
+  private func loadStudio() {
     let root = Bundle.main.resourceURL!.appendingPathComponent("Web")
     web.loadFileURL(root.appendingPathComponent("index.html"), allowingReadAccessTo: root)
-    if testing { DispatchQueue.main.asyncAfter(deadline: .now() + 420) { exit(2) } }
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     guard mic.saving || mic.take?.armed == true else { return true }
@@ -151,6 +155,26 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     if mic.take?.armed == true { mic.handle("micEnd",[:]) { _,_ in } }
     else { mic.reset() }
+    if testing { exit(2) }
+    // WebKit can discard the entire page under memory pressure. Boot through
+    // the normal autosave path, but never loop on a session that cannot load.
+    let now = ProcessInfo.processInfo.systemUptime
+    if let previous = lastRecovery, now - previous < 60 {
+      let alert = NSAlert()
+      alert.messageText = "TEMPU could not keep the studio open"
+      alert.informativeText = "The interface stopped twice. Try freeing memory before reloading the last autosave. Unsaved edits may be missing."
+      alert.addButton(withTitle: "Reload")
+      alert.addButton(withTitle: "Quit")
+      alert.beginSheetModal(for: window) { [weak self] response in
+        if response == .alertFirstButtonReturn {
+          self?.lastRecovery = ProcessInfo.processInfo.systemUptime
+          self?.loadStudio()
+        } else { NSApp.terminate(nil) }
+      }
+      return
+    }
+    lastRecovery = now
+    loadStudio()
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   func applicationWillTerminate(_ n: Notification) { mic.reset();queue.sync {} }

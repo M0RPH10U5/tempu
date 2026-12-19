@@ -168,7 +168,7 @@ function draw(c, t, b, clip) {
 function buttons(t, i) {
   return (
     btn('m' + i, 'M', 'ms ' + (t.mute ? 'muted' : ''), 'Mute') +
-    btn('s' + i, 'S', 'ms ' + (t.solo ? 'solo' : ''), 'Solo')
+    btn('s' + i, 'S', 'ms ' + (t.solo ? 'solo' : ''), 'Solo · Option-click to solo only this layer')
   );
 }
 function slider(k, t, i, cls = '') {
@@ -288,8 +288,8 @@ ${song.tracks
     });
   }
   song.tracks.forEach((t, i) => {
-    on('m' + i, () => edit((s) => (s.tracks[i].mute = !t.mute)));
-    on('s' + i, () => edit((s) => (s.tracks[i].solo = !t.solo)));
+    on('m' + i, () => toggleAudition(i, 'mute'));
+    on('s' + i, (e) => toggleAudition(i, 'solo', e.altKey));
     bindSlider('gain', t, i);
     if (view === 'mix') {
       bindSlider('pan', t, i);

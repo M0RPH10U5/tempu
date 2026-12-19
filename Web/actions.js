@@ -84,7 +84,7 @@ async function recover(saved) {
   const a = await prepare(old);
   try {
     const next = valid(take.next),
-      b = await prepare(next);
+      b = await prepare(next, a);
     pending = { ...take, a, b };
     song = take.new ? next : old;
     buffers = take.new ? b : a;
@@ -149,6 +149,37 @@ async function commit(next, previous = song, remember = true) {
   } finally {
     busy = false;
   }
+}
+// Keep the existing track objects bound to the faders. Auditioning must not
+// stop playback, rebuild the audio graph or redraw the waveform canvases.
+function toggleAudition(index, key, exclusive = false) {
+  const tracks = song.tracks;
+  const target = tracks[index];
+  if (!target || locked()) return;
+  before.push(clone(song));
+  if (before.length > 80) before.shift();
+  after = [];
+  const wasAudible = tracks.map((t) => audible(t, song));
+  if (exclusive && key === 'solo') {
+    const only = target.solo && !tracks.some((t) => t !== target && t.solo);
+    for (const t of tracks) t.solo = t === target && !only;
+  } else {
+    target[key] = !target[key];
+  }
+  const now = output?.currentTime;
+  tracks.forEach((t, i) => {
+    const heard = audible(t, song);
+    if (heard !== wasAudible[i]) {
+      for (const graph of active)
+        graph.nodes[i].gain.gain.setTargetAtTime(heard ? t.gain : 0, now, 0.004);
+    }
+    $('m' + i)?.classList.toggle('muted', t.mute);
+    $('s' + i)?.classList.toggle('solo', t.solo);
+    $('track' + i)?.closest('.lane')?.classList.toggle('silent', !heard);
+  });
+  $('undo').disabled = false;
+  $('redo').disabled = true;
+  return persist().catch(fail);
 }
 async function edit(change) {
   if (locked()) {
@@ -432,7 +463,7 @@ function layerMenu() {
       ],
       [
         t.solo ? 'Unsolo' : 'Solo',
-        () => edit((s) => (s.tracks[idx].solo = !t.solo)),
+        () => toggleAudition(idx, 'solo'),
       ],
       [
         'Duplicate layer',
@@ -820,10 +851,8 @@ function setup() {
 
   setupTools();
   on('play', () => {
-    if (playing) {
-      halt();
-      paintTransport();
-    } else play();
+    if (playing) pauseTransport();
+    else play();
   });
   on('cycle', () => {
     cycle = !cycle;
@@ -873,7 +902,8 @@ function setup() {
     }
   };
   document.onkeydown = (e) => {
-    if ($('modal').open || e.target.matches('input,textarea,select')) return;
+    if ($('modal').open || e.target.matches('textarea,select,input:not([type=range])')) return;
+    if (e.target.matches('input[type=range]') && e.code !== 'Space') return;
     if (
       e.target.matches('button') &&
       ['Enter', ' '].includes(e.key) &&
