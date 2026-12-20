@@ -5,8 +5,8 @@
 <key>CFBundleIdentifier</key><string>ai.tempu.studio</string>
 <key>CFBundleIconFile</key><string>TEMPU</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Dictate an editable prompt or record a dry audio layer when you press the microphone.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Transcribe prompts on this Mac. You review the text before sending it to your agent.</string>
