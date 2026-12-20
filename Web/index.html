@@ -8,6 +8,7 @@
     />
     <link rel="stylesheet" href="voice.css" />
     <link rel="stylesheet" href="perform.css" />
+    <link rel="stylesheet" href="link.css" />
     <title>TEMPU</title>
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="studio.css" />
@@ -127,11 +128,12 @@
         <div class="bar">
           <strong>Studio chat</strong>
           <div class="right">
-            <button id="refs" title="Reference recordings and studies">
+            <button id="studioLink" title="Studio Link and memory">Link</button><button id="refs" title="Reference recordings and studies">
               References</button
             ><button id="activity" title="Sessions &amp; Usage · ⌘U" aria-label="Sessions and usage"></button><button id="clear" title="New conversation"></button>
           </div>
         </div>
+        <div hidden id="linkStrip"><span id="linkStatus"></span><button id="linkExcerpt" title="Share up to 8 seconds of the current mix locally">Share mix</button></div>
         <div id="conversation"></div>
         <div id="studyLink"></div>
         <div id="proposal"></div>
@@ -190,6 +192,7 @@
     <script src="voice.js"></script>
     <script src="activity.js"></script>
     <script src="perform.js"></script>
+    <script src="link.js"></script>
     <script src="actions.js"></script>
   </body>
 </html>

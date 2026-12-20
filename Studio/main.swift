@@ -14,6 +14,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
   NSWindowDelegate, WKNavigationDelegate
 {
   var stemDestination: (String, URL)?
+  let studioLink = StudioLink()
   let performance = PerformanceInput()
   lazy var mic = MicController()
   var window: NSWindow!
@@ -175,6 +176,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     return windowShouldClose(window) ? .terminateNow : .terminateCancel
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    queue.sync { studioLink.disconnect() }
     performance.stop()
     if mic.take?.armed == true { mic.handle("micEnd",[:]) { _,_ in } }
     else { mic.reset() }
@@ -200,7 +202,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     loadStudio()
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ n: Notification) { performance.stop(); mic.reset();queue.sync {} }
+  func applicationWillTerminate(_ n: Notification) { performance.stop(); mic.reset();queue.sync { studioLink.disconnect() } }
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
@@ -447,6 +449,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
       do {
         let result: Any
         switch op {
+        case "linkLayer", "testLink", "linkStart", "linkStop", "linkTick", "linkAudio", "linkReceipt", "linkClear":
+          result = try self.studioLink.handle(op, value, d)
         case "crate": result = try loadCrate()
         case "crateUpdate":
           try putCrate(d["record"] as? Dict ?? [:])

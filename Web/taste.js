@@ -119,10 +119,11 @@ function tasteSummary(votes) {
   return balanced.slice(0, 14);
 }
 function tasteContext() {
-  if (!tasteVotes.length || !tasteEnabled()) return '';
+  const memory = typeof window !== 'undefined' ? window.studioMemory?.() || '' : '';
+  if (!tasteVotes.length || !tasteEnabled()) return memory;
   return (
     '\nCross-project musical tendencies, weak evidence only. Each vote concerns an entire proposed take. Do not assume every trait caused it. Honor the current brief first. ' +
-    JSON.stringify(tasteSummary(tasteVotes))
+    JSON.stringify(tasteSummary(tasteVotes)) + memory
   );
 }
 async function reloadTaste() {
@@ -262,6 +263,7 @@ function bindTaste() {
     $('confirmTaste').onclick = async () => {
       try {
         await bridge('tasteReset');
+        localStorage.removeItem('studioPreferences');
         tasteVotes = [];
         $('modal').close();
         toast('Taste history cleared.');

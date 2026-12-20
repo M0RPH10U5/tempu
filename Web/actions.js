@@ -226,6 +226,7 @@ function toggleChat() {
 }
 function replace(s) {
   if (locked()) return;
+  window.stopStudioLink?.();
   halt();
   head = 0;
   panel = '';
@@ -675,6 +676,7 @@ async function finish(keep) {
     before.push(p.old);
     after = [];
   }
+  window.rememberDecision?.(song, p, keep);
   song.chat.push({ me: false, text: keep ? 'Take kept.' : 'Edit discarded.' });
   paint();
   await persist();
@@ -1070,6 +1072,7 @@ async function testApp() {
   );
   status.exports = exports;
   await window.testPerformance(wait);
+  await window.testLink(wait);
   await voiceCheck(wait);
   await checkCrate(wait);
   toast('');

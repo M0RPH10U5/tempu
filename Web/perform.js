@@ -153,6 +153,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       const mark = pinLabel(label, beat, song.bpm);
+      window.linkDictationPoint?.(e);
       d.pins.push(
         mark +
           ' · ' +
@@ -256,7 +257,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         clock(at * sec) +
         ' · bar ' +
         (Math.floor(at / 4) + 1) +
-        '</div><div class="io"><button id="hearTake">Hear take</button><button id="saveMemo">Save WAV</button><button id="voiceKeys">Try on sound</button><button id="useTake">Add take</button><button id="keepSound" hidden>Add preview</button><button id="chatTake">Draft for chat</button></div></div></div>',
+        '</div><div class="io"><button id="hearTake">Hear take</button><button id="saveMemo">Save WAV</button><button id="shareHum" hidden>Share take</button><button id="voiceKeys">Try on sound</button><button id="useTake">Add take</button><button id="keepSound" hidden>Add preview</button><button id="chatTake">Draft for chat</button></div></div></div>',
       'performance',
     );
     const say = (text) => {
@@ -613,6 +614,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         $('keepSound').hidden = true;
       }
       $('voiceKeys').disabled = working || mic || armed || !events.length;
+      $('shareHum').hidden = !window.studioLinked?.() || !memo || mic || working || armed;
       $('storePads').disabled = working || mic || armed;
     }
     const summary = () =>
@@ -767,6 +769,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
     on('stopKeys', silence);
+    on('shareHum', async () => {
+      try {
+        await window.linkHum(memo, events, at);
+        say('Shared locally. Tell your linked agent to listen to this take.');
+      } catch (e) { say(e.message); }
+    });
     on('saveMemo', async () => {
       try {
         if (

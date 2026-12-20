@@ -1,0 +1,100 @@
+#studioLink {
+  border: 1px solid #ffffff20;
+  border-radius: 8px;
+  color: #c2c7d8;
+  background: #ffffff05;
+  font-size: 12px;
+  padding: 5px 9px;
+}
+#studioLink.linked {
+  background: #142e28;
+  color: #91e4c1;
+  border-color: #459a7a70;
+}
+#linkPanel {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+}
+#linkPanel p,
+#linkPanel small {
+  color: #b6bdcb;
+  line-height: 1.45;
+  margin: 0;
+}
+#linkPanel label {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+}
+#linkPanel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 67px;
+  max-height: 155px;
+  resize: vertical;
+  line-height: 1.45;
+  font: inherit;
+  padding: 9px;
+  border: 1px solid #ffffff25;
+  border-radius: 8px;
+  background: #111319;
+  color: inherit;
+}
+#linkPanel .linkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#linkPanel .linkRow button,
+#shareHum {
+  padding: 7px 12px;
+  background: #ffffff12;
+  border-radius: 7px;
+}
+#linkPanel #activateLink {
+  background: #c2f5dc;
+  color: #112119;
+}
+#linkPanel #linkNotice {
+  color: #a2e7d0;
+}
+#linkPanel details {
+  max-height: 143px;
+  overflow: auto;
+}
+#linkPanel summary {
+  cursor: pointer;
+}
+#linkPanel li {
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+#modal.linkModal {
+  width: min(580px, 93vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+#linkStrip:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #9cdac5;
+  background: #152826;
+}
+#linkStrip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+#linkStrip button {
+  font-size: 11px;
+  background: #ffffff0d;
+  color: inherit;
+  border-radius: 5px;
+  padding: 3px 6px;
+}

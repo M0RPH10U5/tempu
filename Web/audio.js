@@ -719,13 +719,13 @@ function wav(b, depth = 16, normalize = false) {
   let peak = 0;
   if (normalize)
     for (let c = 0; c < 2; c++) {
-      let a = b.getChannelData(c);
+      let a = b.getChannelData(b.numberOfChannels === 1 ? 0 : c);
       for (let i = 0; i < a.length; i++) peak = Math.max(peak, Math.abs(a[i]));
     }
   const gain = peak ? Math.pow(10, -1 / 20) / peak : 1,
     scale = 2 ** (depth - 1) - 1;
   for (let c = 0; c < 2; c++) {
-    let a = b.getChannelData(c);
+    let a = b.getChannelData(b.numberOfChannels === 1 ? 0 : c);
     for (let i = 0; i < a.length; i++) {
       const value = Math.round(clamp(a[i] * gain, -1, 1) * scale),
         at = 44 + (i * 2 + c) * width;
