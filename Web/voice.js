@@ -320,7 +320,9 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     volume: +($('vGain')?.value || 0) / 100,
   });
   function stopPreview() {
+    clearTimeout(rehearsalTimer);
     preview?.stop();
+    if (!armed && !backing) releasePreview('voice');
     preview = null;
     revision++;
   }
@@ -460,6 +462,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     revision++;
     clearTimeout(timer);
     backing?.stop();
+    backing = null;
     stopPreview();
     footer.remove();
     $('close').disabled = false;
@@ -480,6 +483,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
       stopPreview();
       const id = revision;
       try {
+        const ctx = previewContext('voice');
         await ctx.resume();
         let t = clone(original);
         if (dry) delete t.vocal;
@@ -499,9 +503,14 @@ function voicePanel(editing = false, brief = '', io = bridge) {
           Math.min(song.bars * 4, from + 24),
           ctx.currentTime + 0.03,
         );
+        rehearsalTimer = setTimeout(stopPreview, 60 +
+          (Math.min(song.bars * 4, from + 24) - from) * 60000 / song.bpm);
         say((dry ? 'Dry take' : 'Vocal FX') + (mix ? ' with song.' : ' solo.') + ' Track mix retained.');
       } catch (e) {
-        caught(e);
+        if (revision === id) {
+          stopPreview();
+          caught(e);
+        }
       }
     }
     on('vPreview', () => hear(false));
@@ -567,6 +576,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
       if (!saving && !leaving) {
         if (armed) return finishTake();
         await disconnect();
+        if (!backing && !preview) releasePreview('voice');
         caught(e);
       }
     }
@@ -604,6 +614,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     } catch (e) {
       if (!leaving) {
         await disconnect();
+        if (!backing && !preview) releasePreview('voice');
         caught(e);
       }
     } finally {
@@ -627,6 +638,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     try {
       const end = session.bars * 4;
       if (start >= end) return say('Move the playhead inside the song to rehearse.');
+      const ctx = previewContext('voice');
       await ctx.resume();
       if (leaving || revision !== id || armed || working) return;
       preview = graph(ctx, session, buffers, start, end, ctx.currentTime + 0.04);
@@ -652,6 +664,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
     clearTimeout(timer);
     backing?.stop();
     backing = null;
+    releasePreview('voice');
     draw();
     try {
       if (!commitRef) commitRef = await io('micEnd');
@@ -696,12 +709,15 @@ function voicePanel(editing = false, brief = '', io = bridge) {
       ? finishTake()
       : task(async () => {
           stopRehearsal();
-          await ctx.resume();
           await connect();
+          if (leaving) return;
+          const ctx = $('vBacking').checked && start < song.bars * 4
+            ? previewContext('voice') : null;
+          if (ctx) await ctx.resume();
           if (leaving) return;
 
           const count = +$('vLead').value;
-          const when = ctx.currentTime;
+          const when = ctx?.currentTime;
           const info = await io('micArm', '', {
             bpm: song.bpm,
             count,
@@ -714,7 +730,7 @@ function voicePanel(editing = false, brief = '', io = bridge) {
           });
           if (leaving) return;
           armed = true;
-          if ($('vBacking').checked && start < song.bars * 4)
+          if (ctx)
             backing = graph(
               ctx,
               song,

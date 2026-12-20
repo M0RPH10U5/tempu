@@ -54,7 +54,11 @@ function chops(external = null) {
       preview = null;
     }
   }
-  $('modal').onclose = stop;
+  let ctx;
+  $('modal').onclose = () => {
+    stop();
+    releasePreview('pads');
+  };
   function auditionPad(i, at) {
     if (i === null) return;
     const src = ctx.createBufferSource(),
@@ -69,6 +73,11 @@ function chops(external = null) {
     src.start(at, cut(i).offset * beat);
     src.stop(at + length);
     preview.push(src);
+    src.onended = () => {
+      if (!preview?.includes(src)) return;
+      preview.splice(preview.indexOf(src), 1);
+      if (!preview.length) releasePreview('pads');
+    };
   }
   function refresh() {
     $('semi').value = pitches[chosen];
@@ -129,6 +138,7 @@ function chops(external = null) {
       .join('');
     for (let i = 0; i < 8; i++) {
       on('cut' + i, () => {
+        ctx = previewContext('pads');
         ctx.resume();
         stop();
         preview = [];
@@ -175,11 +185,13 @@ function chops(external = null) {
     canvas.onpointerup = () => (canvas.onpointermove = null);
   };
   on('hear', () => {
+    ctx = previewContext('pads');
     ctx.resume();
     stop();
     preview = [];
     const now = ctx.currentTime + 0.025;
     pattern.forEach((i, j) => auditionPad(i, now + j * beat));
+    if (!preview.length) releasePreview('pads');
   });
   on('write', () => {
     if (locked() || !pattern.some((n) => n !== null)) return;

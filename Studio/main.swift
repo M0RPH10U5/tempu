@@ -17,6 +17,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
   lazy var mic = MicController()
   var window: NSWindow!
   var web: WKWebView!
+  private var routeTimer: Timer?
   private var lastRecovery: TimeInterval?
   func applicationDidFinishLaunching(_ note: Notification) {
     do {
@@ -79,8 +80,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     let config = WKWebViewConfiguration()
     config.mediaTypesRequiringUserActionForPlayback = []
     config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "tempu")
-    // Offline bounces never show a window. WebKit otherwise suspends longer renders.
-    if rendering, #available(macOS 14.0, *) {
+    // Background playback also depends on the rolling clip scheduler.
+    if #available(macOS 14.0, *) {
       config.preferences.inactiveSchedulingPolicy = .none
     }
     if reviewBuild {
@@ -137,6 +138,26 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     }
     loadStudio()
     if testing { DispatchQueue.main.asyncAfter(deadline: .now() + 420) { exit(2) } }
+  }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard !testing else { return }
+    routeTimer?.invalidate()
+    var last: OutputRoute?
+    // Poll outside the audio callback. Require two matching reads so a route
+    // negotiation with transient formats only causes one reconnect.
+    var candidate = OutputRoute.current()
+    let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+      let current = OutputRoute.current()
+      defer { candidate = current }
+      guard let r = current, candidate == r, last != r else { return }
+      last = r
+      self?.web.evaluateJavaScript(
+        "window.outputRouteChanged?.(\(r.device),\(r.rate),\(r.channels),\(r.bluetooth))")
+    }
+    timer.tolerance = 0.1
+    routeTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
+    timer.fire()
   }
   private func loadStudio() {
     let root = Bundle.main.resourceURL!.appendingPathComponent("Web")

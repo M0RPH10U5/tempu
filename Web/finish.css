@@ -509,5 +509,11 @@ body.highContrast {
 #zoom { width: clamp(60px, 8vw, 132px); accent-color: #b5a3fa; cursor: ew-resize; }
 #fitSong { min-width: 50px; font-variant-numeric: tabular-nums; }
 #zoomout, #zoomin { font-size: 16px; min-width: 24px; }
+#outputFormat {
+  flex-shrink: 0;
+  margin-left: 10px;
+  font: 11px ui-monospace, monospace;
+  color: #aaaeb9;
+}
 footer .right { flex-shrink: 0; gap: 4px; }
 #board { overscroll-behavior-x: contain; }

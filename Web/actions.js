@@ -150,6 +150,16 @@ async function commit(next, previous = song, remember = true) {
     busy = false;
   }
 }
+// Live controls already changed the DSP. Releasing the mouse is a history
+// and persistence boundary only, including while the transport is paused.
+function finishFader(previous) {
+  before.push(previous);
+  if (before.length > 80) before.shift();
+  after = [];
+  $('undo').disabled = false;
+  $('redo').disabled = true;
+  return persist().catch(fail);
+}
 // Keep the existing track objects bound to the faders. Auditioning must not
 // stop playback, rebuild the audio graph or redraw the waveform canvases.
 function toggleAudition(index, key, exclusive = false) {
@@ -1117,7 +1127,7 @@ async function testApp() {
   );
   play();
   for (let attempt = 0; attempt < 12 && head === 0; attempt++) await wait();
-  check(head > 0, 'Playhead stopped: ' + ctx.state + ' ' + ctx.currentTime);
+  check(head > 0, 'Playhead stopped: ' + output?.state + ' ' + output?.currentTime);
   halt();
   await edit((s) => (s.tracks[0].mute = true));
   check(track().mute);

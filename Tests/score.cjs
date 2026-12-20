@@ -476,7 +476,7 @@ test('preparing large sessions decodes one track at a time in mixer order', asyn
   const vm = require('node:vm');
   const fs = require('node:fs');
   const context = vm.createContext({
-    AudioContext: class {},
+    OfflineAudioContext: class {},
     setInterval() {},
   });
   vm.runInContext(

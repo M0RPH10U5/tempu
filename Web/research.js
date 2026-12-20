@@ -189,8 +189,10 @@ async function studyJob(refs, separate = false) {
     busy = false;
   }
 }
-let listening;
+let listening, referenceRevision = 0;
 function stopReference() {
+  referenceRevision++;
+  releasePreview('reference');
   if (listening) {
     listening.stop();
     listening = null;
@@ -234,9 +236,18 @@ function shelf() {
         stopReference();
         return;
       }
-      await ctx.resume();
+      const request = ++referenceRevision;
       const b = await sound(r, song.bpm);
-      if (!$('modal').open || !$('listen' + i)) return;
+      if (request !== referenceRevision) return;
+      const ctx = previewContext('reference');
+      try {
+        await ctx.resume();
+      } catch (error) {
+        if (request === referenceRevision) { stopReference(); fail(error); }
+        return;
+      }
+      if (request !== referenceRevision) return;
+      if (!$('modal').open || !$('listen' + i)) return stopReference();
       const n = ctx.createBufferSource(),
         vol = ctx.createGain();
       vol.gain.value = 0.5;
@@ -245,7 +256,9 @@ function shelf() {
       listening = n;
       $('listen' + i).textContent = 'Stop';
       n.onended = () => {
-        if (listening === n) listening = null;
+        if (listening !== n) return;
+        listening = null;
+        releasePreview('reference');
         if ($('listen' + i)) $('listen' + i).textContent = 'Listen';
       };
       n.start(0, 0, Math.min(15, b.duration));

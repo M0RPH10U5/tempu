@@ -188,7 +188,7 @@ function bindSlider(k, t, i) {
     }
     old ??= clone(song);
     t[k] = +el.value;
-    liveMix();
+    liveMix(i, k);
     if ($('out' + k + i))
       $('out' + k + i).textContent =
         view === 'mix' && k === 'gain' ? decibels(t[k]) : t[k].toFixed(2);
@@ -197,7 +197,8 @@ function bindSlider(k, t, i) {
     if (!old) return;
     let prev = old;
     old = null;
-    commit(clone(song), prev);
+    if (liveControls.has(k)) finishFader(prev);
+    else commit(clone(song), prev);
   };
 }
 function board() {
@@ -208,8 +209,7 @@ function board() {
   $('summary').textContent =
     song.tracks.length +
     ' layers   ·   ' +
-    clock((song.bars * 240) / song.bpm) +
-    '   ·   44.1 kHz';
+    clock((song.bars * 240) / song.bpm);
   zoomReadout();
   $('length').textContent = song.bars + ' bars';
   if (!song.tracks.length) {

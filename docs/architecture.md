@@ -45,8 +45,17 @@ The parser projects the proposal onto known musical fields, validates timing and
 3. The optional separator loads safetensors weights into HTDemucs and overlap-adds windowed predictions. MIDI export writes a format 1 file at 480 ticks per quarter. Audio regions, reverse processing, plug-in state and effects do not transfer as MIDI.
 4. Source analysis estimates pulse by correlating onset energy, tests periodicity on short frames from the first 24 seconds and reports an energy contour over the file. Complex chords, tempo drift, silence and percussion can mislead these estimators.
 
+### Playback and output
+
+The editor creates 44.1 kHz AudioBuffers in an offline context so opening a project does not open a hardware stream. The crate, pads, references and vocal auditions acquire their own shared playback context on demand and close it when the last preview ends. The live transport mixes at that rate even when the Mac changes its hardware format. Export uses the selected offline rate. Master compression is part of the graph, so summing independently compressed stem exports need not reproduce the mix exactly. The dry recording path uses a separate native AVAudioEngine and captures at the input rate.
+
+- Adjacent regions reading the same continuous samples share one source during playback and export. Explicit fades, changed levels, pitch changes, gaps and sample retriggers keep separate envelopes.
+- Gain, pan, cutoff, echo, mute and solo update the running or suspended graph. The first echo edit on a dry track creates its delay line. Structural edits invalidate the graph.
+- The Mac host checks the default output device, rate and channels independently of the Web Audio render clock. A stable change replaces the active playback stream at the playhead and invalidates a paused one. An amber output readout means low rate or mono. A headset mic used by any app can force a Bluetooth call profile. Select a separate input in macOS Sound and check the app’s own mic selection.
+- Internal meters measure PCM before the OS mixer. They cannot prove when audio reached a speaker. To diagnose a delay, compare a recording of the physical output with the internal render, log route changes and align a sharp transient. Keep the same gain, master processing, region offsets and sample rate for a null test. For an intermittent problem compare multiple passes with and without solo, pause and device switches.
+
 ## Implementation choices
 
 [AudioKit](https://github.com/AudioKit/AudioKit) and [Tone.js](https://github.com/Tonejs/Tone.js) offer higher-level synthesis and scheduling. Direct Web Audio kept offline and live routing together, and AVFAudio covers the system bank. [JUCE](https://github.com/juce-framework/JUCE) and [Tracktion Engine](https://github.com/Tracktion/tracktion_engine) are broader frameworks with their own licensing and build requirements. None of those four frameworks is vendored or linked here. Demucs runs as an optional external environment.
 
-The app does not host arbitrary third-party Audio Units, load private Logic channel strips, record microphones, stream commercial catalogs or perform pitch-preserving time stretching. For those workflows export MIDI and audio to a full DAW. The MIT license covers this project's code. External software, weights, loops and recordings retain their respective terms.
+The app does not host arbitrary third-party Audio Units, load private Logic channel strips, stream commercial catalogs or perform pitch-preserving time stretching. For those workflows export MIDI and audio to a full DAW. The MIT license covers this project's code. External software, weights, loops and recordings retain their respective terms.

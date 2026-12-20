@@ -132,7 +132,7 @@ test('timing correction trims or delays without rewriting audio', () => {
 test('audio key hint follows edited clip pitches and skips vocals, percussion and silence', () => {
   const ctx = vm.createContext({});
   for (const file of ['song', 'analysis', 'regions', 'voice', 'audio']) {
-    ctx.AudioContext = class {};
+    ctx.OfflineAudioContext = class {};
     ctx.setInterval = () => {};
     vm.runInContext(fs.readFileSync(__dirname + '/../Web/' + file + '.js', 'utf8'), ctx);
   }

@@ -21,6 +21,7 @@ function cover(r) {
 }
 function stopCrate() {
   crateEpoch++;
+  releasePreview('crate');
   if (cratePlayer) {
     cratePlayer.onended = null;
     cratePlayer.stop();
@@ -33,8 +34,15 @@ async function listenRecord() {
   if (cratePlayer) return stopCrate();
   const r = record,
     token = ++crateEpoch;
-  await ctx.resume();
   let b = await sound({ asset: r.asset, reverse: false }, song.bpm);
+  if (token !== crateEpoch) return;
+  const ctx = previewContext('crate');
+  try {
+    await ctx.resume();
+  } catch (error) {
+    if (token === crateEpoch) { stopCrate(); fail(error); }
+    return;
+  }
   if (token !== crateEpoch) return;
   const [a, z] = recordRange(r);
   const node = ctx.createBufferSource();

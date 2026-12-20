@@ -349,7 +349,7 @@ function settingsView(page = 'general') {
       '<div id="agentsPanel"></div><p>Chat sends your score, recent messages, listening notes and audio measurements to the selected agent. Cloud agents may use web search. Your recordings stay local unless you approve an instrumental reference for Google.</p>' +
       tastePanel(),
     sound:
-      '<div class="prefRow"><div><strong>Playback</strong><small>Reconnect audio at the current playhead.</small></div>' +
+      '<div class="prefRow"><div><strong>Playback</strong><small><span id="soundFormat">' + (deviceRoute?.label ?? 'Checking output…') + '</span> · 44.1 kHz mixer</small></div>' +
       btn('restartAudio', 'Restart audio', 'outline') + '</div>' +
       '<div class="prefRow"><div><strong>Music generation</strong><small>Local synth and optional Google Lyria 4</small></div>' +
       btn('musicSetup', 'Configure…', 'outline') +

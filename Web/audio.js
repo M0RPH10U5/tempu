@@ -3,9 +3,26 @@ const bridge = (op, value = '', extra = {}) =>
     op, value, ...extra,
     ...(['agent','research'].includes(op) ? agentContext(extra.provider) : {}),
   });
-const ctx = new AudioContext({ sampleRate: 44100 }),
+// Decoding and buffer creation never need to attach to the Mac output.
+const ctx = new OfflineAudioContext(2, 1, 44100),
   sr = 44100,
   pi = Math.PI;
+// Auditions can overlap the song but must not leave a second stream running.
+// Each independent preview owns a lease until its stop/close handler runs.
+const previews = new Set();
+let previewEngine = null;
+function previewContext(owner) {
+  if (!previewEngine || previewEngine.state === 'closed')
+    previewEngine = new AudioContext({sampleRate: sr, latencyHint: 'interactive'});
+  previews.add(owner);
+  return previewEngine;
+}
+function releasePreview(owner) {
+  if (!previews.delete(owner) || previews.size) return;
+  const old = previewEngine;
+  previewEngine = null;
+  if (old.state !== 'closed') old.close().catch(() => {});
+}
 function bytes(s) {
   const raw = atob(s),
     array = new Uint8Array(raw.length);
@@ -284,6 +301,35 @@ function clipQueue(context, events, live) {
   }
   return () => clearInterval(timer);
 }
+// Dividing a region for editing must not punch a hole in a sustained note.
+// Only collapse uninterrupted reads. Never bridge a gap, retrigger, crossfade,
+// reverse edit or rate change. The score and selection boundaries stay intact.
+function playbackRegions(t) {
+  const runs = [];
+  for (const c of t.clips) {
+    const p = runs.at(-1);
+    if (p && Math.abs(p[0] + p[1] - c[0]) < 1e-9 &&
+        !p[5] && !c[4] && (p[3] ?? 1) === (c[3] ?? 1) &&
+        !!p[7] === !!c[7] && (p[6] ?? 0) === (c[6] ?? 0) &&
+        Math.abs(p[2] + p[1] * clipSpeed(t, p) - c[2]) < 1e-9) {
+      const joined = p.slice();
+      joined[1] += c[1];
+      joined[5] = c[5] ?? 0;
+      runs[runs.length - 1] = joined;
+    } else runs.push(c);
+  }
+  return runs;
+}
+
+// A dry track needs no feedback circuit. Create it on the first echo edit.
+function echoBus(context, pan, master, seconds, amount) {
+  const delay = context.createDelay(3), send = context.createGain();
+  delay.delayTime.value = seconds;
+  send.gain.value = amount;
+  pan.connect(delay).connect(send).connect(master);
+  send.connect(delay);
+  return { delay, send };
+}
 function graph(context, s, bufs, from, to, when, only = -1) {
   const beat = 60 / s.bpm,
     master = context.createGain();
@@ -317,11 +363,9 @@ function graph(context, s, bufs, from, to, when, only = -1) {
     const gain = context.createGain(),
       pan = context.createStereoPanner(),
       filter = context.createBiquadFilter(),
-      delay = context.createDelay(3),
-      send = context.createGain(),
       meter = context.createAnalyser();
     meter.fftSize = 256;
-    const shape = context.createWaveShaper(),
+    const shape = t.drive ? context.createWaveShaper() : filter,
       amount = 1 + 5 * t.drive;
     if (t.drive)
       shape.curve = Float32Array.from(
@@ -340,19 +384,18 @@ function graph(context, s, bufs, from, to, when, only = -1) {
         levelAt(t.volume, to),
         when + (to - from) * beat,
       );
-    filter.connect(shape);
+    if (t.drive) filter.connect(shape);
     filter.Q.value = t.resonance ?? 0;
     effects(context, t, shape, volume, pan, master);
     volume.connect(gain).connect(pan).connect(meter).connect(master);
-    delay.delayTime.value = (t.delayBeats ?? 0.75) * beat;
-    pan.connect(delay).connect(send).connect(master);
-    send.connect(delay);
+    const openEcho = (amount) =>
+      echoBus(context, pan, master, (t.delayBeats ?? 0.75) * beat, amount);
+    const echo = t.echo ? openEcho(t.echo) : null;
     gain.gain.value = (only < 0 ? audible(t, s) : only === i) ? t.gain : 0;
     pan.pan.value = t.pan;
     filter.frequency.value = 120 * Math.pow(160, t.tone);
-    send.gain.value = t.echo;
     let sources = [];
-    for (const c of t.clips) {
+    for (const c of playbackRegions(t)) {
       const [start, length, offset, level = 1, fadeIn = 0, fadeOut = 0] = c;
       let a = Math.max(start, from),
         z = Math.min(start + length, to);
@@ -399,7 +442,7 @@ function graph(context, s, bufs, from, to, when, only = -1) {
         },
       });
     }
-    return { sources, gain, pan, filter, send, meter, delay };
+    return { sources, gain, pan, filter, echo, openEcho, meter };
   });
   const cancel = clipQueue(context, events, context === output);
   return {
@@ -410,46 +453,95 @@ function graph(context, s, bufs, from, to, when, only = -1) {
       master.disconnect();
       limiter.disconnect();
       for (const n of nodes) {
-        n.send.disconnect();
-        n.delay.disconnect();
+        n.echo?.send.disconnect();
+        n.echo?.delay.disconnect();
         for (const src of n.sources) src.stop();
       }
     },
   };
 }
-function liveMix() {
-  for (const g of active)
-    g.nodes.forEach((n, i) => {
-      const t = song.tracks[i];
-      if (!t) return;
-      for (const [param, value] of [
-        [n.gain.gain, audible(t, song) ? t.gain : 0],
-        [n.pan.pan, t.pan],
-        [n.filter.frequency, 120 * Math.pow(160, t.tone)],
-        [n.send.gain, t.echo],
-      ])
-        param.setTargetAtTime(value, output.currentTime, 0.012);
-    });
+const liveControls = new Set(['gain', 'pan', 'tone', 'echo']);
+function liveMix(i, key) {
+  if (!liveControls.has(key)) return;
+  const t = song.tracks[i];
+  const now = output?.currentTime;
+  for (const g of active) {
+    const n = g.nodes[i];
+    if (!n) continue;
+    if (key === 'echo' && !n.echo && t.echo) n.echo = n.openEcho(0);
+    const [param, value] = {
+      gain: [n.gain.gain, audible(t, song) ? t.gain : 0],
+      pan: [n.pan.pan, t.pan],
+      tone: [n.filter.frequency, 120 * Math.pow(160, t.tone)],
+      echo: [n.echo?.send.gain, t.echo],
+    }[key];
+    param?.setTargetAtTime(value, now, 0.012);
+  }
+}
+
+let deviceRoute = null;
+function outputRouteChanged(id, rate, channels, bluetooth) {
+  const prior = deviceRoute;
+  deviceRoute = { id, rate, channels };
+  const label = 'Out ' + (rate / 1000) + ' kHz · ' +
+    (channels === 1 ? 'Mono' : channels === 2 ? 'Stereo' : channels + ' ch');
+  const limited = rate < 44100 || channels < 2;
+  const hint = limited && bluetooth
+    ? 'Bluetooth output is limited. Use a different microphone in Mac Sound settings or close apps using the headset mic.'
+    : limited ? 'Check the output format in Audio MIDI Setup.' : 'Mac audio output';
+  deviceRoute.label = label;
+  for (const key of ['outputFormat', 'soundFormat']) {
+    const el = $(key);
+    if (!el) continue;
+    el.textContent = label;
+    el.title = hint;
+    el.style.color = limited ? '#ffb65c' : '';
+  }
+  if (limited && (!prior || prior.rate !== rate || prior.channels !== channels))
+    toast(label + '. ' + hint, 9000);
+  if (!prior || (prior.id === id && prior.rate === rate && prior.channels === channels))
+    return;
+  // A WebKit context can keep ticking on a stale device. Discard even a
+  // parked stream, but never start a paused song or interrupt mic capture.
+  if (!output) return;
+  const resume = playing;
+  halt();
+  if (resume) return play();
 }
 // Keep recording, previews and decoded assets independent of the hardware stream.
 let output = null, failedChecks = 0, lastClock = 0, retries = 0;
 const samples = new Float32Array(2048);
-let idleClose;
+// A normal pause freezes the graph, including automation, effect tails and
+// queued clips. A seek or structural edit must invalidate that graph.
+let parked = null;
+// The render clock can advance while a device delivers silence. Reconnect
+// from the last verified position, never from the end of the watchdog wait.
+let verifiedHead = 0;
 function pauseTransport() {
-  // Read the device clock even if drawing the last frame was delayed.
   if (playing && active.length) updateTransport();
-  const warm = active.length > 0 && output?.state === 'running';
-  halt(warm);
-  if (warm) {
-    const pausedVersion = version;
-    idleClose = setTimeout(() => {
-      if (version === pausedVersion && !playing) halt();
-    }, 15000);
+  if (!active.length || output?.state !== 'running' || parked) {
+    halt();
+    paintTransport();
+    return;
   }
+  const engine = output;
+  const token = ++version;
+  playing = false;
+  const hold = parked = { head, range: range(), cycle, song, buffers };
+  const fallback = setTimeout(() => {
+    if (version === token && parked === hold) halt();
+  }, 350);
+  hold.ready = engine.suspend().then(
+    () => clearTimeout(fallback),
+    () => {
+      clearTimeout(fallback);
+      if (version === token && parked === hold) halt();
+    },
+  );
   paintTransport();
 }
 function halt(keepOutput = false) {
-  clearTimeout(idleClose);
+  parked = null;
   version++;
   active.forEach((g) => g.stop());
   active = [];
@@ -477,9 +569,14 @@ function range() {
 }
 async function play(recovering = false) {
   if (dictation) return toast('Finish dictation before playback.');
-  halt(true);
-  const ticket = version;
   const [a, z] = range();
+  const hold = parked;
+  const reuse = hold && hold.song === song && hold.buffers === buffers &&
+    hold.head === head && hold.cycle === cycle && hold.range[0] === a &&
+    hold.range[1] === z && output && output.state !== 'closed';
+  if (reuse) version++;
+  else halt(!hold);
+  const ticket = version;
   if (z <= a) return halt();
   if (head < a || head >= z) head = a;
   if (!recovering) retries = 0;
@@ -487,11 +584,14 @@ async function play(recovering = false) {
   paintTransport();
   let timeout;
   try {
-    // Let WebKit negotiate the device rate. AudioBuffers retain their own rates.
-    const engine = output ??= new AudioContext();
-    if (engine.state !== 'running') {
+    // Keep filters, feedback and dynamics at project rate even if a Bluetooth
+    // microphone forces the hardware into a 16 kHz call profile.
+    const engine = output ??= new AudioContext({sampleRate: sr, latencyHint: 'interactive'});
+    if (reuse || engine.state !== 'running') {
       await Promise.race([
-        engine.resume(),
+        reuse ? hold.ready.then(() => {
+          if (ticket === version) return engine.resume();
+        }) : engine.resume(),
         new Promise((_, reject) => {
           timeout = setTimeout(() => reject(new Error('Audio start timed out')), 2000);
         }),
@@ -499,9 +599,14 @@ async function play(recovering = false) {
     }
     if (ticket !== version) return;
     if (engine.state !== 'running') throw new Error('Audio unavailable');
+    verifiedHead = head;
     failedChecks = 0;
     lastClock = engine.currentTime;
-    const when = lastClock + 0.04;
+    if (reuse) {
+      parked = null;
+      return;
+    }
+    const when = Math.ceil((lastClock + 0.04) * sr) / sr;
     origin = when - (head * 60) / song.bpm;
     active = [graph(engine, song, buffers, head, z, when)];
   } catch (error) {
@@ -545,7 +650,7 @@ function expectsSignal() {
   });
 }
 function checkOutput() {
-  if (!playing || !active.length) return;
+  if (!playing || parked || !active.length) return;
   const stalled = output.state !== 'running' || output.currentTime <= lastClock;
   lastClock = output.currentTime;
   const signal = !stalled && active.some(g => g.meters.some(m => {
@@ -553,14 +658,18 @@ function checkOutput() {
     return samples.some(x => x !== 0);
   }));
   if (signal || (!stalled && !expectsSignal())) {
+    verifiedHead = head;
     failedChecks = 0;
     return;
   }
-  if (++failedChecks >= 6) recoverPlayback(stalled ? 'Audio stalled' : 'No audio signal');
+  if (++failedChecks >= 6) {
+    if (!stalled) head = verifiedHead;
+    recoverPlayback(stalled ? 'Audio stalled' : 'No audio signal');
+  }
 }
 setInterval(checkOutput, 250);
 function updateTransport() {
-  if (playing && active.length) {
+  if (playing && !parked && active.length) {
     const beat = 60 / song.bpm,
       [a, z] = range();
     head = Math.max(head, (output.currentTime - origin) / beat);
@@ -579,9 +688,12 @@ function updateTransport() {
     }
   }
 }
+let lastPaintedHead, lastPlaying;
 function tick() {
   updateTransport();
-  position();
+  if (playing || lastPlaying !== playing || lastPaintedHead !== head) position();
+  lastPlaying = playing;
+  lastPaintedHead = head;
   requestAnimationFrame(tick);
 }
 function wav(b, depth = 16, normalize = false) {
