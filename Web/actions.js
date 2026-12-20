@@ -684,6 +684,7 @@ async function send(crated = null) {
   if (locked()) return;
   let q = $('prompt').value.trim();
   $('speechRestore').hidden = $('speechRaw').hidden = true;
+  if (q && !crated?.source && window.performRequest?.(q)) return;
   if (q && !crated?.source && inputVoiceRequest(q)) return;
   if (!q) return;
   if (!crated?.source && song.tracks.length && listenIntent(q))
@@ -1068,6 +1069,7 @@ async function testApp() {
     'Invalid exported audio or MIDI',
   );
   status.exports = exports;
+  await window.testPerformance(wait);
   await voiceCheck(wait);
   await checkCrate(wait);
   toast('');

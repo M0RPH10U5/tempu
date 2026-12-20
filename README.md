@@ -20,6 +20,17 @@ Speech stays on your Mac. TEMPU uses an installed SpeechAnalyzer model on macOS 
 
 **After recording**, open Voice FX to compare dry and processed playback for the layer. Select a clip and ask chat to tune only that phrase. The same processor runs in monitoring and offline rendering. **Track → Recover Last Recording** inserts the latest saved dry take on this Mac at the playhead. In-progress audio is buffered in memory until capture stops. Force quitting can lose it. Saved projects can contain the original audio.
 
+## Perform with your voice or MIDI
+
+Open **Perform** from Arrange. The playhead sets the start of the new part. Takes are local until you choose what to keep.
+
+- **Hum / voice memo** records up to 30 seconds. Sing one clear note at a time, then press **Stop mic**. **Hear take** plays the recording. **Add take** places the estimated melody on a new editable pluck layer. **Try on sound** previews the phrase with the selected sound in a nearby octave. **Add preview** keeps that version. Pitch estimation is approximate, particularly with chords or other sound in the room.
+- **Draft for chat** writes up to 64 notes and their timing into a draft. Review before sending. **Save WAV** exports the actual voice locally for sharing with another conversation. The coding agent does not receive a microphone stream.
+- To give spoken feedback, start chat dictation with **⇧⌘D**. Click a clip, lane or ruler as you say “here.” Each click adds a time and location to the draft, up to 12 per message. Stop dictation and review the pins. Escape cancels. This uses local timeline coordinates, without screen capture.
+- **Connect MIDI** listens while Perform is open. Connect a keyboard before or after pressing it. Standard note messages from macOS CoreMIDI sources work on all channels. The panel supports velocity and sustain. It does not configure vendor-specific controller modes, MPE or proprietary pad protocols.
+- Choose a synth or a slice of any project recording. Start and length are in source seconds. Set the original pitch in **Root MIDI** (60 is middle C). Samples play within two octaves of their root. Try “put this sound on my keys” in chat with a layer selected. Select a pad, **Assign sound**, then **Learn MIDI** and strike your pad. The learned note and channel override the keys across connected sources. Use a separate pad channel when keys and pads send the same notes. **Save mapping**, then save the project. Recheck mappings if you rename or reorder source layers.
+- **Record keys** begins on the first note. Finish within 30 seconds. **Add take** writes synth notes or pitched audio regions. The original source remains intact. Save or add a take before closing Perform.
+
 ## Opening existing projects
 
 Use **⌘O** to open either a `.tempu` project or a legacy `.relay` file. **⌘S** saves a new `.tempu` file. First launch copies autosaves, Crate metadata and audio into `~/Library/Application Support/TEMPU` if the new library is absent. It leaves the original library in place. Later edits in the two apps are independent. Existing Keychain credentials and the optional separator environment remain usable. Choose your agent again in Settings if needed.

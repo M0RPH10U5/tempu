@@ -172,6 +172,7 @@ async function dictate(io = bridge) {
     });
     if (dictation !== d || d.closing) return;
     d.started = Date.now();
+    window.startPins?.(d);
     const poll = async () => {
       if (dictation !== d || d.closing) return;
       try {
@@ -216,11 +217,12 @@ async function endDictation(cancel) {
     result = { error: e.message };
   }
   const raw = cancel ? '' : result.text || d.text || '';
+  const pins = window.endPins?.(d, cancel) || '';
   const words =
     localStorage.speechClean === 'false'
       ? raw
       : polishSpeech(raw, d.lang, d.terms);
-  field.value = spokenDraft(d.original, d.a, d.b, words);
+  field.value = spokenDraft(d.original, d.a, d.b, words + pins);
   field.readOnly = false;
   field.focus();
   const pos = words ? field.value.length - (d.original.length - d.b) : d.a;
@@ -228,7 +230,7 @@ async function endDictation(cancel) {
   $('speechBar').hidden = true;
   $('dictate').classList.remove('hot');
   $('dictate').setAttribute('aria-pressed', 'false');
-  $('dictate').title = 'Dictate · ⇧⌘D';
+  $('dictate').title = 'Dictate · ⇧⌘D · Click the timeline while speaking to pin a moment';
   dictation = null;
   if (!cancel && d.started && (!words || result.error))
     toast(
@@ -236,7 +238,7 @@ async function endDictation(cancel) {
     );
   if (words) {
     let draft = field.value;
-    const rawText = spokenDraft(d.original, d.a, d.b, raw);
+    const rawText = spokenDraft(d.original, d.a, d.b, raw + pins);
     const polished = field.value;
     $('speechRaw').hidden = rawText === polished;
     $('speechRaw').textContent = 'Original words';

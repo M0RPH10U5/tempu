@@ -7,6 +7,7 @@
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; media-src blob:"
     />
     <link rel="stylesheet" href="voice.css" />
+    <link rel="stylesheet" href="perform.css" />
     <title>TEMPU</title>
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="studio.css" />
@@ -57,7 +58,7 @@
             <button id="arrange">Arrange</button><button id="mix">Mixer</button>
           </div>
           <div class="right">
-            <button id="crate">Crate</button><button id="loops">Loops</button
+            <button id="perform" title="Hum a melody, play MIDI or map pads">Perform</button><button id="crate">Crate</button><button id="loops">Loops</button
             ><button id="import">Import</button><button id="add">Layer</button>
           </div>
         </div>
@@ -140,6 +141,7 @@
             <button id="clearFocus">Clear</button>
           </div>
           <div hidden id="speechBar"><meter id="speechLevel"></meter><span id="speechState" role="status"></span><button id="cancelSpeech">Cancel</button></div>
+          <div id="pinCue" hidden></div>
           <button hidden id="speechRaw">Original words</button><button hidden id="speechRestore">Undo dictation</button>
           <textarea
             id="prompt"
@@ -149,7 +151,7 @@
           ></textarea>
           <div class="row">
             <button id="provider" aria-haspopup="menu"></button
-            ><button id="listen" title="Listen to the mix and review it">Listen</button><button id="dictate" aria-label="Dictate prompt" title="Dictate · ⇧⌘D"></button><button id="send" title="Send · Return"></button>
+            ><button id="listen" title="Listen to the mix and review it">Listen</button><button id="dictate" aria-label="Dictate prompt" title="Dictate · ⇧⌘D · Click the timeline while speaking to pin a moment"></button><button id="send" title="Send · Return"></button>
           </div>
         </div>
         <div id="privacy">Score & chat sent · Cloud audio by approval</div>
@@ -187,6 +189,7 @@
     <script src="dictation.js"></script>
     <script src="voice.js"></script>
     <script src="activity.js"></script>
+    <script src="perform.js"></script>
     <script src="actions.js"></script>
   </body>
 </html>

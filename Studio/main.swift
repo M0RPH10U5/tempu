@@ -14,6 +14,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
   NSWindowDelegate, WKNavigationDelegate
 {
   var stemDestination: (String, URL)?
+  let performance = PerformanceInput()
   lazy var mic = MicController()
   var window: NSWindow!
   var web: WKWebView!
@@ -174,6 +175,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     return windowShouldClose(window) ? .terminateNow : .terminateCancel
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    performance.stop()
     if mic.take?.armed == true { mic.handle("micEnd",[:]) { _,_ in } }
     else { mic.reset() }
     if testing { exit(2) }
@@ -198,7 +200,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     loadStudio()
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ n: Notification) { mic.reset();queue.sync {} }
+  func applicationWillTerminate(_ n: Notification) { performance.stop(); mic.reset();queue.sync {} }
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
@@ -245,6 +247,21 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
       return
     }
     let value = d["value"] as? String ?? ""
+    if op == "midiOpen" {
+      performance.deliver = { [weak self] kind, payload in
+        self?.web.callAsyncJavaScript(
+          "window.performanceInput?.(kind, payload)", arguments: ["kind":kind, "payload":payload],
+          in: nil, in: .page, completionHandler: nil)
+      }
+      do { reply(try performance.start(), nil) }
+      catch { reply(nil, error.localizedDescription) }
+      return
+    }
+    if op == "midiClose" {
+      performance.stop()
+      reply(true, nil)
+      return
+    }
     if op.hasPrefix("mic") {
       mic.handle(op,d,reply)
       return
