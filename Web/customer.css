@@ -1,0 +1,27 @@
+#updateNotice {
+  position: fixed; z-index: 50; bottom: 24px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px;
+  border-radius: 16px; background: #25262e; color: #fff; border: 1px solid #ffffff30;
+  box-shadow: 0 8px 32px #0007; font-size: 13px; white-space: nowrap;
+}
+#updateNotice strong { margin-right: 6px; }
+.customerForm, #connectForm { display: grid; gap: 12px; }
+.customerForm { padding: 12px 0; }
+.customerForm label:not([hidden]) { display: grid; gap: 6px; font-size: 13px; }
+.customerForm p { margin: 0; font-size: 13px; line-height: 1.5; color: #d3d4de; }
+.customerForm input:not([type=checkbox]), .customerForm textarea, .customerForm select {
+  box-sizing: border-box; background: #141519; border: 1px solid #ffffff30;
+  color: #f5f5fa; border-radius: 9px; font: 14px/1.4 -apple-system, sans-serif;
+  width: 100%; padding: 9px 11px; user-select: text;
+}
+.customerForm textarea { resize: vertical; min-height: 80px; max-height: 25vh; }
+.customerForm .customerCheck:not([hidden]), .customerCheck {
+  display:flex; align-items:center; gap:8px; font-size:13px;
+}
+.customerCheck input { width:16px; height:16px; margin:0; }
+.customerForm button[hidden], .customerForm [hidden], #updateOptions[hidden], #close[hidden],
+#feedbackStatus:empty { display:none; }
+#feedbackStatus { color: #ffceac; }
+.customerForm .footNav, #updateOptions + .footNav { justify-content: space-between; }
+#devicePanel .prefRow { padding-top: 0; }
+#purchaseCode { letter-spacing: .3em; }

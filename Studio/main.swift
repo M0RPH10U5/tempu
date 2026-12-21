@@ -19,6 +19,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
   lazy var mic = MicController()
   var window: NSWindow!
   var web: WKWebView!
+  var installingUpdate = false
   private var routeTimer: Timer?
   private var lastRecovery: TimeInterval?
   func applicationDidFinishLaunching(_ note: Notification) {
@@ -166,6 +167,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     web.loadFileURL(root.appendingPathComponent("index.html"), allowingReadAccessTo: root)
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if installingUpdate { NSSound.beep(); return false }
     guard mic.saving || mic.take?.armed == true else { return true }
     web.evaluateJavaScript("toast('Finish saving your recording before closing TEMPU.')")
     NSSound.beep()
@@ -296,15 +298,19 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
       return
     }
     if op == "officialBuild" {
-      reply(Bundle.main.object(forInfoDictionaryKey: "TEMPUOfficialDistribution") as? Bool == true, nil)
+      reply(Customer.official, nil)
       return
     }
     if op == "version" {
       reply(appVersion, nil)
       return
     }
-    if op == "release" {
-      checkRelease(reply)
+    if op == "macConnected" {
+      reply(Customer.connected, nil)
+      return
+    }
+    if ["release", "feedback", "requestCode", "connectMac", "disconnectMac", "installUpdate"].contains(op) {
+      customerAction(op, payload: d["payload"] as? [String:String] ?? [:], reply: reply)
       return
     }
     if op == "login" {

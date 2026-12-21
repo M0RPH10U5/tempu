@@ -59,7 +59,17 @@ Use **⌘O** to open either a `.tempu` project or a legacy `.relay` file. **⌘S
 
 ## Try it in a minute
 
-On first launch, the walkthrough introduces Studio chat and checks the agents on your Mac. Press **⌘,** for Settings at any time. Use **Agents** to check your connection, and **Updates** to check for new signed versions manually. The official Mac download is a $29 lifetime purchase from Voyage Studios LLC. The MIT source stays free. For source builds, pull reviewed changes from this repository and rebuild locally. Updates never install automatically.
+On first launch, the walkthrough introduces Studio chat and checks the agents on your Mac. Press **⌘,** and choose **Agents** to check your connection. The [official Mac download](https://www.tempu.app/download/) is a $29 lifetime purchase from Voyage Studios LLC for Apple silicon and macOS 14+. The MIT source stays free.
+
+### Updates and feedback
+
+On 0.2.0, save projects with **⌘S**, quit, [download from your account](https://www.tempu.app/account/) and replace TEMPU in Applications once the newer build is available. No new purchase is needed.
+
+From signed 0.3.0, choose **Settings → Updates → Connect purchase** and verify your purchase email once. This stores a download-only grant in Keychain. Use **Disconnect** there to revoke this Mac’s access. Editing remains available without a connection. The app checks at launch and every six hours while open. You can turn this off or use **Check for Updates…** at any time. Release emails have a separate unsubscribe link.
+
+Choose **Install & Restart** to save the session and install a verified release. Finish pending takes and drafts first. Keep TEMPU.app in a writable Applications folder. If permission is denied, use the manual download. Source builds update by pulling reviewed changes and rebuilding locally.
+
+Use **Help → Send Feedback…** or [the private form](https://www.tempu.app/feedback/) for feedback without GitHub. A reply email and app and macOS versions are optional. No audio, projects or logs are attached.
 
 <details><summary>First launch and agent setup</summary>
 
@@ -192,7 +202,7 @@ cd tempu
 open "build/TEMPU.app"
 ```
 
-You can copy the built app to Applications. This is an ad-hoc signed source build. There is no notarized installer yet.
+You can copy the built app to Applications. This is an ad-hoc signed source build. The official download is signed and notarized separately.
 
 **Local AI** runs on your Mac without an AI subscription, API key or per-song fee. Install and open [Ollama](https://ollama.com/download/mac), run `ollama pull qwen3:8b` in Terminal (about 5 GB), then choose Settings → Agents → Refresh status → Local AI. Allow memory for the model and your audio session. After setup, try “Write a four-bar bass line in E minor” and audition the proposed edit. Local chat uses the model on 127.0.0.1:11434, skips web research and never falls back to a cloud agent. Optional Google generation is separate and may cost money. Model quality and speed vary.
 

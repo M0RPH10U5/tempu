@@ -321,7 +321,7 @@ function repaintAgents() {
   $('agentsPanel').innerHTML = agentPanel();
   wireAgents();
 }
-function settingsView(page = 'general') {
+function settingsView(page = 'general', checkOnOpen = false, connect = false) {
   const tabs = {
     general: 'General',
     agents: 'Agents',
@@ -360,11 +360,7 @@ function settingsView(page = 'general') {
       '</small></div>' +
       btn('stemHelp', 'Setup guide ↗') +
       '</div><p>Playback uses your Mac’s output device. The editor works at 44.1 kHz. Choose 44.1 or 48 kHz when exporting.</p>',
-    updates:
-      '<div class="prefRow"><strong id="versionLabel">TEMPU</strong>' +
-      btn('checkUpdates', 'Check now', 'outline') +
-      '</div><p role="status" id="releaseNote">Check for a newer signed build. No background downloads.</p>' +
-      btn('versions', 'View releases ↗'),
+    updates: updatesPanel(),
   };
   modal(
     'Settings',
@@ -411,42 +407,7 @@ function settingsView(page = 'general') {
       bridge('citation', repo + '#optional-stem-separation'),
     );
   }
-  if (page === 'updates') {
-    const label = $('versionLabel');
-    bridge('version').then((v) => (label.textContent += ' · ' + v));
-    const versions = $('versions'), note = $('releaseNote'), check = $('checkUpdates');
-    versions.disabled = check.disabled = true;
-    bridge('officialBuild').then((official) => {
-      if (!note.isConnected) return;
-      versions.disabled = false;
-      check.disabled = !official;
-      if (!official) {
-        versions.textContent = 'View source ↗';
-        note.textContent = 'Source build. Get updates from the MIT repository and rebuild locally.';
-      }
-      versions.onclick = () => bridge('citation', official ? 'https://www.tempu.app/releases/' : repo);
-    });
-    on('checkUpdates', async () => {
-      const b = $('checkUpdates'),
-        msg = $('releaseNote');
-      b.disabled = true;
-      msg.textContent = 'Checking for updates…';
-      try {
-        const tag = await bridge('release');
-        msg.textContent = !tag
-          ? 'Signed downloads are currently unavailable.'
-          : tag === 'current'
-            ? 'You have the latest version.'
-            : 'TEMPU ' +
-              tag +
-              ' is available. Open releases to download it.';
-      } catch (e) {
-        msg.textContent = e.message || String(e);
-      } finally {
-        b.disabled = false;
-      }
-    });
-  }
+  if (page === 'updates') bindUpdates(checkOnOpen, connect);
 }
 function shortcuts() {
   modal(
@@ -526,6 +487,18 @@ function welcome(first, step = 0) {
     'prefs intro',
   );
   if (step === 1) repaintAgents();
+  if (first && step === 2 && !window.checking) {
+    const body = $('modal').querySelector('.introBody');
+    Promise.all([bridge('officialBuild'), bridge('macConnected')]).then(([official, paired]) => {
+      if (!body.isConnected || !official || paired) return;
+      body.insertAdjacentHTML('beforeend', '<p>Want one-click updates? Verify your purchase email once. You can also do this later in Settings → Updates.</p>' +
+        btn('connectIntro', 'Connect purchase', 'outline'));
+      on('connectIntro', () => {
+        localStorage.welcomed = '1';
+        settingsView('updates', false, true);
+      });
+    }).catch(() => {});
+  }
   if ($('previewTour'))
     on('previewTour', () => {
       $('play').click();
@@ -558,10 +531,8 @@ function studioCommand(id) {
     recoverTake,
     speechPreferences,
     settings: () => settingsView(),
-    updates: () => {
-      settingsView('updates');
-      $('checkUpdates').click();
-    },
+    updates: () => settingsView('updates', true),
+    feedback: feedbackView,
     agents: providers,
     activity: activityView,
     chooseModel: modelPicker,

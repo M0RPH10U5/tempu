@@ -59,7 +59,8 @@ extension Host {
     command("Help", "Welcome to TEMPU", "welcome")
     command("Help", "Keyboard Shortcuts", "shortcuts", "/")
     command("Help", "User Guide", "guide")
-    command("Help", "Report an Issue…", "issue")
+    command("Help", "Send Feedback…", "feedback")
+    command("Help", "Public GitHub Issues…", "issue")
     NSApp.helpMenu = menu("Help")
   }
   @objc func studioAction(_ item: NSMenuItem) {
@@ -68,34 +69,9 @@ extension Host {
   }
 }
 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
-func checkRelease(_ reply: @escaping (Any?, String?) -> Void) {
-  guard Bundle.main.object(forInfoDictionaryKey: "TEMPUOfficialDistribution") as? Bool == true else {
-    reply(nil, "Source build. Check the repository for changes.")
-    return
-  }
-  let url = URL(string: "https://www.tempu.app/api/release/")!
-  let config = URLSessionConfiguration.ephemeral
-  config.timeoutIntervalForRequest = 10
-  let session = URLSession(configuration: config)
-  session.dataTask(with: url) { data, response, _ in
-    defer { session.finishTasksAndInvalidate() }
-    var version: String?
-    if (response as? HTTPURLResponse)?.statusCode == 200,
-      response?.url?.host == url.host, let data,
-      let release = try? JSONSerialization.jsonObject(with: data) as? Dict {
-      if release["available"] as? Bool == false { version = "" }
-      else if release["available"] as? Bool == true,
-        let tag = release["version"] as? String,
-        tag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
-        let digest = release["digest"] as? String,
-        digest.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil,
-        let size = release["size"] as? Int, size > 0 {
-        version = tag.compare("v" + appVersion, options: .numeric) == .orderedDescending ? tag : "current"
-      }
-    }
-    let answer = version
-    DispatchQueue.main.async {
-      reply(answer, answer == nil ? "Couldn’t check for updates. Try again later." : nil)
-    }
-  }.resume()
+
+// The distribution pipeline adds this flag only for the official Mac build.
+extension Customer {
+  static let official = Bundle.main.object(forInfoDictionaryKey: "TEMPUOfficialDistribution") as? Bool == true
+    && !reviewBuild && !testing && Bundle.main.bundleIdentifier == "ai.tempu.studio"
 }

@@ -980,6 +980,7 @@ async function start() {
   }
   paint();
   tick();
+  startUpdateChecks();
   if (window.checking) await refreshAuth();
   else refreshAuth().then(repaintAgents);
   if (window.checking) await testApp();

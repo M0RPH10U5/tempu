@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 for file in Web/*.js; do node --check "$file"; done
 node --test Tests/*.cjs
 ./build.sh
+swiftc -parse-as-library -swift-version 5 Studio/UpdatePackage.swift Tests/UpdateCheck.swift -o build/UpdateCheck
+build/UpdateCheck
 clang++ -std=c++17 -O3 -IVoice Tests/VocalSweep.cpp -o build/VocalSweep
 build/VocalSweep
 swiftc -parse-as-library -swift-version 5 -import-objc-header Voice/Vocal.h build/Vocal.o -lc++ Tests/VoiceCheck.swift -o build/VoiceCheck
