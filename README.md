@@ -208,6 +208,10 @@ You can copy the built app to Applications. This is an ad-hoc signed source buil
 
 For cloud chat, install [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/quickstart). Click the model below chat to switch agents, choose a model or set reasoning effort where supported. TEMPU remembers your choices on this Mac without editing your CLI configuration. Codex starts with GPT-6.3 Astra and lists models from its local catalog. Claude starts with its CLI default. You can enter a custom cloud model ID if your plan supports it. **Manage agents** opens sign-in settings. Your provider’s usage limits and billing apply.
 
+In the **Claude** tab, **Auto** follows the model selected by the Claude Code alias on this Mac. Its version can change after a CLI update. **Fixed** sends the exact ID, such as `claude-opus-5-6` or `claude-sonnet-5-6`. **CLI default** leaves the choice to Claude Code. A listed version still needs access through your plan. Update Claude Code and choose **Settings → Agents → Refresh status** to refresh the model list. Older clients can leave an automatic version unknown.
+
+After a Claude request, look below the composer for the version or versions Claude Code reported. Hover for the full IDs. This readout works even when saving activity is off.
+
 **Studio → Sessions & Usage (⌘U)** shows agent requests made in TEMPU from this version onward. Opening a project, clearing chat or restarting starts a new session. Filter by project, model, provider or time, inspect requests and reuse the last model. Input totals include cache reads and writes. Missing counters are excluded. Claude’s API equivalent is an estimate, not a subscription bill.
 
 The activity log stores up to 5,000 request summaries locally, including project names, model choices, timing, success and usage. It contains no prompts, replies or audio. Pause logging or clear the log in Sessions & Usage. Project chat and provider history are separate.

@@ -232,7 +232,7 @@ function agentPanel() {
       provider === 'local' ? icon('check') + 'Selected' : 'Select',
       provider === 'local' ? 'active' : 'outline',
     ) +
-    (status.local ? '' : btn('getOllama', 'Get Ollama ↗')) +
+    (status.local ? '' : btn('getOllama', 'Get Ollama')) +
     '</div>' +
     (status.local
       ? ''
@@ -242,7 +242,7 @@ function agentPanel() {
       .map(
         (p) =>
           '<div class="agentRow"><div><strong>' +
-          esc(agentNames[p] + ' · ' + modelLabel(modelFor(p))) +
+          esc(agentNames[p] + ' · ' + selectionLabel(modelInfo(p, modelFor(p)))) +
           '</strong><small>' +
           (status[p + 'Auth']
             ? 'Signed in'
@@ -258,10 +258,10 @@ function agentPanel() {
           btn(
             'login' + p,
             status[p + 'Auth']
-              ? 'Account ↗'
+              ? 'Account'
               : status[p]
                 ? 'Sign in…'
-                : 'Install ↗',
+                : 'Install',
           ) +
           '</div>',
       )
@@ -358,7 +358,7 @@ function settingsView(page = 'general', checkOnOpen = false, connect = false) {
         ? 'Local environment detected'
         : 'Optional local setup required') +
       '</small></div>' +
-      btn('stemHelp', 'Setup guide ↗') +
+      btn('stemHelp', 'Setup guide') +
       '</div><p>Playback uses your Mac’s output device. The editor works at 44.1 kHz. Choose 44.1 or 48 kHz when exporting.</p>',
     updates: updatesPanel(),
   };

@@ -8,24 +8,41 @@ const modelDefaults = {
 };
 const modelChoices = {
   codex: [],
-  claude: ['default', 'opus', 'sonnet', 'haiku'].map((id) => ({
-    id,
-    efforts: ['opus', 'sonnet'].includes(id) ? ['low', 'medium', 'high'] : [],
-  })),
+  claude: [],
   local: [{ id: 'qwen3:8b', efforts: [] }],
 };
 let activitySession = crypto.randomUUID();
 const validModel = (id) =>
   typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$/.test(id);
 async function loadModels() {
-  modelChoices.codex = await bridge('modelList');
+  const list = await bridge('modelList');
+  modelChoices.codex = list.codex;
+  modelChoices.claude = list.claude;
+  // Don't hold up the editor on older CLIs or a slow sign-in.
+  if (status.claude && !window.checking) {
+    const snapshot = status;
+    bridge('claudeModels').then((models) => {
+      if (status !== snapshot) return;
+      modelChoices.claude = models;
+      renderModel();
+      repaintAgents();
+      activeMenu?.node.refreshClaude?.();
+    }, () => {}); // Built-in aliases and exact IDs remain usable.
+  }
 }
 function modelLabel(id) {
+  const version = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?$/.exec(id);
+  if (version) {
+    const [, family, major, minor] = version;
+    return family[0].toUpperCase() + family.slice(1) + ' ' + major +
+      (minor === undefined ? '' : '.' + minor);
+  }
   const names = {
     default: 'CLI default',
     opus: 'Opus',
     sonnet: 'Sonnet',
     haiku: 'Haiku',
+    fable: 'Fable',
     'qwen3:8b': 'Qwen3 8B',
   };
   return Object.hasOwn(names, id)
@@ -58,26 +75,65 @@ function agentContext(p) {
     recordActivity: localStorage.activity !== 'off',
   };
 }
+// Only current selections use the CLI catalog. Historical requests must
+// never inherit today's alias resolution.
+function modelInfo(p, id) {
+  const entry = modelChoices[p].find((m) => m.id === id);
+  const name = modelLabel(id);
+  if (p !== 'claude' || id === 'default') return { name, mode: '', hint: id };
+  if (entry?.fixed || id.startsWith('claude-'))
+    return { name, mode: 'Fixed', hint: 'Request ' + id };
+  if (!entry) return { name, mode: '', hint: id };
+  const resolved = entry.resolved;
+  const label = resolved ? modelLabel(resolved) : name;
+  return {
+    name: label, mode: 'Auto',
+    hint: 'Follow Claude Code’s ' + name + ' selection · ' +
+      (resolved || 'Version unknown'),
+  };
+}
+
+function selectionLabel({ name, mode }) {
+  return name + (mode ? ' · ' + mode : '');
+}
+let lastClaude;
+function agentResult(request, result) {
+  if (request.provider === 'claude' && request.session === activitySession) {
+    lastClaude = { session: request.session, model: request.model, actual: result.actual };
+    renderReceipt();
+  }
+  return result.text;
+}
+function renderReceipt() {
+  const note = $('modelReceipt');
+  note.hidden = provider !== 'claude' || lastClaude?.session !== activitySession ||
+    lastClaude.model !== modelFor(provider);
+  if (note.hidden) return;
+  const { actual, model } = lastClaude;
+  const ids = actual ? actual.split(', ').map((id) => id.replace(/\[1m\]$/i, '')) : [];
+  const mismatch = model.startsWith('claude-') && ids.length && !ids.includes(model);
+  note.textContent = (mismatch ? 'Requested ' + modelLabel(model) + ' · Reported ' :
+    'Last Claude request · ') +
+    (ids.length ? ids.map(modelLabel).join(', ') : 'Version not reported');
+  note.title = actual || '';
+}
 function renderModel() {
+  renderReceipt();
   const b = $('provider'),
     id = modelFor(provider),
     effort = effortFor(provider, id);
-  const label = modelLabel(id);
-  const detail =
-    agentNames[provider] + ' · ' + label + ' · ' + (effort || 'default effort');
+  const info = modelInfo(provider, id);
+  const { name, mode, hint } = info;
+  const label = mode === 'Auto' ? selectionLabel(info) : name;
+  const detail = [agentNames[provider], name, mode, mode && hint, effort || 'default effort']
+    .filter(Boolean).join(' · ');
   b.title = detail + ' · Choose model';
   b.setAttribute('aria-label', 'Choose model. ' + detail);
   b.innerHTML =
     '<i class="connection ' +
     (status[provider + 'Auth'] ? 'online' : '') +
     '"></i><span>' +
-    esc(
-      provider === 'claude'
-        ? id === 'default'
-          ? 'Claude Code'
-          : 'Claude ' + label
-        : label,
-    ) +
+    esc(provider === 'claude' && id === 'default' ? 'Claude default' : label) +
     '</span>' +
     icon('down', 12);
 }
@@ -130,16 +186,22 @@ function modelPicker() {
             : 'Setup needed') +
         (tab === 'local' ? ' · Offline' : '') +
         '</div>' +
+        (tab === 'claude'
+          ? '<p class="modelGuide">Auto follows Claude Code on this Mac. Fixed requests the version shown.</p>'
+          : '') +
         '<div class="modelList">' +
         models
-          .map((m, i) =>
-            btn(
+          .map((m, i) => {
+            const { name, mode, hint } = modelInfo(tab, m.id);
+            return btn(
               'model-' + i,
-              esc(modelLabel(m.id)) + (m.id === id ? icon('check', 14) : ''),
+              '<span>' + esc(name) + '</span>' +
+                (mode ? '<span class="modelMode">' + mode + '</span>' : '') +
+                (m.id === id ? icon('check', 14) : ''),
               m.id === id ? 'selectedModel' : '',
-              m.id,
-            ),
-          )
+              hint,
+            );
+          })
           .join('') +
         '</div>' +
         (levels.length
@@ -166,6 +228,13 @@ function modelPicker() {
           icon('activity', 15) + 'Sessions & Usage<kbd>⌘U</kbd>',
         ),
     );
+    if (tab === 'claude') {
+      node.refreshClaude = () => {
+        const focus = document.activeElement?.id;
+        draw();
+        if (focus) $(focus)?.focus({ preventScroll: true });
+      };
+    }
     node.classList.add('modelPicker');
     node.style.left =
       Math.min(
@@ -321,7 +390,8 @@ async function activityView() {
         (r) =>
           (!filter || filter === r.provider) &&
           (!period || r.start >= Date.now() - period * 86400000) &&
-          [r.title, r.kind, r.model, shownModel(r), agentNames[r.provider]]
+          [r.title, r.kind, r.model, shownModel(r), agentNames[r.provider],
+            ...(r.actual || '').split(', ').map(modelLabel)]
             .join(' ')
             .toLowerCase()
             .includes(search),
@@ -469,15 +539,35 @@ async function testActivity(wait) {
   modelPicker();
   check($('model-0') && $('customModel'), 'Missing model controls');
   await wait();
-  await bridge('shot', 'modelPicker');
   if (!activeMenu) modelPicker();
   $('provider-claude').click();
+  const original = modelChoices.claude;
+  modelChoices.claude = original.map((m) => ['opus', 'sonnet', 'haiku'].includes(m.id)
+    ? { ...m, resolved: 'claude-' + m.id + '-5-5' } : m);
+  modelChoices.claude.push({ id: 'fable', resolved: 'claude-fable-5-2', efforts: [] });
   $('model-1').click();
   check(agentContext(provider).model === 'opus', 'Claude choice');
   modelPicker();
   $('effort').value = 'high';
   $('effort').dispatchEvent(new Event('change'));
   check(agentContext('claude').effort === 'high', 'Effort selection');
+  check($('provider').textContent.includes('Opus 5.5 · Auto'), 'Claude auto version');
+  modelPicker();
+  check($('model-2').textContent.includes('Opus 5.6'), 'Missing pinned Opus');
+  $('model-2').click();
+  const request = agentContext('claude');
+  check(request.model === 'claude-opus-5-6' && request.effort === '', 'Pinned Claude choice');
+  check($('provider').textContent.includes('Opus 5.6'), 'Pinned version hidden');
+  modelPicker();
+  await wait();
+  await bridge('shot', 'modelPicker');
+  dismissMenu();
+  const reply = agentResult({ ...request, provider: 'claude' },
+    { text: 'music', actual: 'claude-opus-5-6' });
+  check(reply === 'music' && !$('modelReceipt').hidden &&
+    $('modelReceipt').textContent.includes('Opus 5.6'), 'Claude reported model missing');
+  lastClaude = undefined;
+  modelChoices.claude = original;
   applyModel(savedProvider, modelDefaults[savedProvider]);
   await activityView();
   check($('startChat'), 'Activity must start empty');

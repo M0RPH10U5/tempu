@@ -450,7 +450,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     }
     let dest = target
     let worker: DispatchQueue =
-      op == "musicAnalysis" ? tasteQueue : ["agent", "research", "split", "loops", "listenMix"].contains(op) ? .global(qos: .userInitiated) : queue
+      op == "musicAnalysis" ? tasteQueue : ["agent", "research", "claudeModels", "split", "loops", "listenMix"].contains(op) ? .global(qos: .userInitiated) : queue
     worker.async {
       do {
         let result: Any
@@ -529,7 +529,8 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
         case "agent", "research":
           result = try AgentHistory.call(d,prompt:value,research:op == "research")
         case "checkActivity" where testing: try checkAgentActivity(); result = true
-        case "modelList": result = ModelCatalog.models()
+        case "modelList": result = ["codex":ModelCatalog.models(), "claude":ClaudeCatalog.models]
+        case "claudeModels": result = ClaudeCatalog.refresh()
         case "agentHistory": result = try AgentHistory.records()
         case "clearAgentHistory": try AgentHistory.clear(); result = true
         case "instrument": result = try instrument(d)

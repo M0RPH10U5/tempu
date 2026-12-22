@@ -40,7 +40,10 @@ func agentFailure(_ name: String, _ output: String, _ diagnostic: String = "") -
   if ["rate limit","rate_limit","usage limit","quota","http 429","status 429"].contains(where:text.contains) {
     return Issue("\(label) reached a usage limit. Try again later or choose another agent.")
   }
-  if ["model_not_found","unknown model","invalid model","model is not available","do not have access"].contains(where:text.contains) {
+  if ["model_not_found","unknown model","invalid model","model is not available","do not have access","may not have access","model not found"].contains(where:text.contains) {
+    if name == "claude" {
+      return Issue("Claude could not use this model. Check your plan and Claude Code version, then refresh Agents or choose another model.")
+    }
     return Issue("This model is unavailable. Choose another \(label) model in chat.")
   }
   if ["timed out","timeout","network","connection refused"].contains(where:text.contains) {
@@ -48,7 +51,8 @@ func agentFailure(_ name: String, _ output: String, _ diagnostic: String = "") -
   }
   return Issue("\(label) could not complete the request. Check your model and account in Settings → Agents.")
 }
-func run(_ path: String, _ args: [String], input: String = "", timeout: Double = 180) throws
+func run(_ path: String, _ args: [String], input: String = "", timeout: Double = 180,
+         metadataOnly: Bool = false) throws
   -> String
 {
   let dir = temp.appendingPathComponent(UUID().uuidString)
@@ -63,6 +67,10 @@ func run(_ path: String, _ args: [String], input: String = "", timeout: Double =
     "USER": NSUserName(), "LOGNAME": NSUserName(), "HOME": home.path,
     "PATH": bins.joined(separator: ":"), "LANG": "en_US.UTF-8", "TMPDIR": temp.path,
   ]
+  if metadataOnly {
+    p.environment?["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    p.environment?["DISABLE_AUTOUPDATER"] = "1"
+  }
   let src = dir.appendingPathComponent("input")
   let dst = dir.appendingPathComponent("output")
   let log = dir.appendingPathComponent("log")

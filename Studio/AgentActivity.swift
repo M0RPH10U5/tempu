@@ -26,6 +26,75 @@ enum ModelCatalog {
   }
 }
 
+// The Claude Code initializer reports aliases for this installation, without a
+// user message. Never forward the raw response (it may contain account data).
+enum ClaudeCatalog {
+  private static let lock = NSLock()
+  private static var cached = choices()
+  private static let levels = ["low", "medium", "high", "xhigh", "max"]
+  static var models: [Dict] {
+    lock.lock(); defer { lock.unlock() }
+    return cached
+  }
+  static func choices(_ output: String = "") -> [Dict] {
+    // Keep saved aliases automatic. Fixed versions also work as explicit IDs
+    // on clients whose own default still points to a previous generation.
+    let standard = ["default", "opus", "claude-opus-5-6", "sonnet", "claude-sonnet-5-6", "haiku"]
+    var order = standard
+    var found: [String: Dict] = [:]
+    for line in output.split(whereSeparator: { $0.isNewline }) {
+      guard let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? Dict,
+        event["type"] as? String == "control_response", let response = event["response"] as? Dict,
+        response["request_id"] as? String == "catalog", response["subtype"] as? String == "success",
+        let result = response["response"] as? Dict, let rows = result["models"] as? [Dict]
+      else { continue }
+      for row in rows.prefix(64) {
+        guard let id = row["value"] as? String, ModelCatalog.valid(id), id != "default",
+              found[id] == nil else { continue }
+        var model: Dict = ["id":id]
+        if let resolved = row["resolvedModel"] as? String, ModelCatalog.valid(resolved),
+           resolved.hasPrefix("claude-") {
+          model["resolved"] = resolved
+        }
+        guard standard.contains(id) || id.hasPrefix("claude-") || model["resolved"] != nil else { continue }
+        if let efforts = row["supportedEffortLevels"] as? [String] {
+          model["efforts"] = levels.filter(efforts.contains)
+        }
+        if !standard.contains(id) { order.append(id) }
+        found[id] = model
+      }
+      break
+    }
+    return order.map { id in
+      var model = found[id] ?? ["id":id]
+      if id.hasPrefix("claude-") {
+        model["fixed"] = true
+        if let alias = found.values.first(where: { $0["resolved"] as? String == id && $0["id"] as? String != id }),
+           model["efforts"] == nil { model["efforts"] = alias["efforts"] }
+      }
+      if model["efforts"] == nil {
+        model["efforts"] = ["opus", "sonnet", "claude-opus-5-6", "claude-sonnet-5-6"].contains(id)
+          ? ["low", "medium", "high"] : []
+      }
+      return model
+    }
+  }
+  static func refresh() -> [Dict] {
+    var output = ""
+    if !testing, let cli = binary("claude") {
+      let args = ["-p", "--safe-mode", "--input-format", "stream-json", "--output-format", "stream-json",
+                  "--verbose", "--no-session-persistence", "--disable-slash-commands", "--tools", "",
+                  "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#]
+      let request = #"{"type":"control_request","request_id":"catalog","request":{"subtype":"initialize"}}"# + "\n"
+      output = (try? run(cli, args, input:request, timeout:8, metadataOnly:true)) ?? ""
+    }
+    let list = choices(output)
+    lock.lock(); defer { lock.unlock() }
+    cached = list
+    return list
+  }
+}
+
 struct AgentChoice {
   let provider: String
   let model: String
@@ -42,7 +111,10 @@ struct AgentChoice {
       let selected = model
       levels = ModelCatalog.models().first { $0["id"] as? String == selected }?["efforts"] as? [String] ?? []
     } else {
-      levels = provider == "claude" && ["opus","sonnet"].contains(model) ? ["low","medium","high"] : []
+      let selected = model
+      levels = provider == "claude"
+        ? ClaudeCatalog.models.first { $0["id"] as? String == selected }?["efforts"] as? [String] ?? []
+        : []
     }
     guard levels.contains(effort) else { throw Issue("This model does not offer that effort. Choose Default.") }
   }
@@ -82,7 +154,11 @@ func agentCounters(_ provider: String, _ event: Dict) -> Dict {
   if claude {
     if let price = event["total_cost_usd"] as? Double { result["usd"] = price }
     if let usage = event["modelUsage"] as? Dict, !usage.isEmpty {
-      result["actual"] = usage.keys.filter(ModelCatalog.valid).sorted().joined(separator:", ")
+      let ids = usage.keys.filter { id in
+        let base = id.lowercased().hasSuffix("[1m]") ? String(id.dropLast(4)) : id
+        return ModelCatalog.valid(base)
+      }
+      result["actual"] = ids.sorted().joined(separator:", ")
     }
   }
   return result
@@ -106,7 +182,7 @@ enum AgentHistory {
     lock.lock(); defer { lock.unlock() }
     if fm.fileExists(atPath:file.path) { try fm.removeItem(at:file) }
   }
-  static func call(_ d: Dict, prompt: String, research: Bool) throws -> String {
+  static func call(_ d: Dict, prompt: String, research: Bool) throws -> Dict {
     let choice = try AgentChoice(d)
     let start = Date()
     var log: Dict = ["provider":choice.provider,"model":choice.model,"effort":choice.effort,
@@ -131,13 +207,44 @@ enum AgentHistory {
     }
     let text = try agent(choice,prompt,research:research,counters:&counters)
     log["ok"] = true
-    return text
+    // Report usage to the open chat even if saving activity is disabled.
+    return ["text":text, "actual":counters["actual"] as? String ?? ""]
   }
 }
 
 // Offline fixtures. Only exercised by --check in a disposable support directory.
 func checkAgentActivity() throws {
   guard testing, support != appData else { throw Issue("Expected isolated activity storage.") }
+  let models: [Dict] = [
+    ["value":"default", "resolvedModel":"claude-opus-5-5"],
+    ["value":"opus", "resolvedModel":"claude-opus-5-5", "supportedEffortLevels":["high","bogus","max"]],
+    ["value":"sonnet", "resolvedModel":"claude-sonnet-5-6", "supportedEffortLevels":["high","xhigh"]],
+    ["value":"fable", "resolvedModel":"claude-fable-5-2"],
+    ["value":"--flag", "resolvedModel":"claude-invalid"],
+  ]
+  let response: Dict = ["request_id":"catalog", "subtype":"success",
+                        "response":["account":"private","models":models]]
+  let data = try JSONSerialization.data(withJSONObject:["type":"control_response","response":response])
+  let catalog = "bad data\n" + String(decoding:data, as:UTF8.self)
+  let choices = ClaudeCatalog.choices(catalog)
+  let ids = choices.compactMap { $0["id"] as? String }
+  guard ids == ["default","opus","claude-opus-5-6","sonnet","claude-sonnet-5-6","haiku","fable"],
+        choices[0]["resolved"] == nil,
+        choices[1]["resolved"] as? String == "claude-opus-5-5",
+        choices[1]["efforts"] as? [String] == ["high","max"],
+        choices[4]["efforts"] as? [String] == ["high","xhigh"],
+        !String(describing:choices).contains("private"),
+        ClaudeCatalog.choices("invalid")[1]["resolved"] == nil
+  else { throw Issue("Claude version discovery failed.") }
+  for model in ["opus", "claude-opus-5-6", "claude-sonnet-5-6"] {
+    let choice = try AgentChoice(["provider":"claude","model":model,"effort":"high"])
+    for research in [false, true] {
+      let args = choice.arguments(research:research)
+      guard let index = args.firstIndex(of:"--model"), args[index + 1] == model,
+            args.contains("--strict-mcp-config"), args.contains("--no-session-persistence"),
+            !args.contains("--fallback-model") else { throw Issue("Claude model choice changed.") }
+    }
+  }
   var counters: Dict = [:]
   let turn = """
   {"type":"item.completed","item":{"type":"agent_message","text":"answer"}}
@@ -148,6 +255,10 @@ func checkAgentActivity() throws {
         counters["output"] as? Int == 19, counters["reasoning"] as? Int == 9,
         (try? parseAgent("codex",turn,research:true,counters:&counters)) == nil
   else { throw Issue("Codex usage or research verification failed.") }
+  let metered: Dict = ["modelUsage":["claude-opus-5-6[1m]":[:], "invalid value":[:]]]
+  guard agentCounters("claude",metered)["actual"] as? String == "claude-opus-5-6[1m]" else {
+    throw Issue("Claude context suffix was lost.")
+  }
   let result = """
   {"type":"result","result":"music",
   "usage":{"input_tokens":15,"output_tokens":4,"cache_read_input_tokens":10,"cache_creation_input_tokens":20},

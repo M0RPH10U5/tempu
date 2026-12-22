@@ -1,8 +1,12 @@
-const bridge = (op, value = '', extra = {}) =>
-  window.webkit.messageHandlers.tempu.postMessage({
+const bridge = (op, value = '', extra = {}) => {
+  const agent = op === 'agent' || op === 'research';
+  const request = {
     op, value, ...extra,
-    ...(['agent','research'].includes(op) ? agentContext(extra.provider) : {}),
-  });
+    ...(agent ? agentContext(extra.provider) : {}),
+  };
+  const reply = window.webkit.messageHandlers.tempu.postMessage(request);
+  return agent ? reply.then((result) => agentResult(request, result)) : reply;
+};
 // Decoding and buffer creation never need to attach to the Mac output.
 const ctx = new OfflineAudioContext(2, 1, 44100),
   sr = 44100,
