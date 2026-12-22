@@ -4,7 +4,9 @@ const bridge = (op, value = '', extra = {}) => {
     op, value, ...extra,
     ...(agent ? agentContext(extra.provider) : {}),
   };
-  const reply = window.webkit.messageHandlers.tempu.postMessage(request);
+  const reply = window.tempuHost
+    ? window.tempuBrowserRequest(request)
+    : window.webkit.messageHandlers.tempu.postMessage(request);
   return agent ? reply.then((result) => agentResult(request, result)) : reply;
 };
 // Decoding and buffer creation never need to attach to the Mac output.
@@ -222,6 +224,11 @@ async function sound(t, bpm, reusable) {
         ? await bridge('vocalRender', t.asset, rackSettings(t.vocal))
         : await bridge('read', t.asset)).buffer,
     );
+  else if (window.tempuWindows && Object.hasOwn(programs, t.voice)) {
+    const colors = {piano:'bell', keys:'fm', organ:'sine', guitar:'pluck',
+      strings:'pad', brass:'saw', reed:'triangle'};
+    b = synth({...t, voice: colors[t.voice]}, beat);
+  }
   else if (Object.hasOwn(programs, t.voice)) {
     let raw = await bridge('instrument', '', {
       seconds: t.period * beat,

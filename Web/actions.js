@@ -258,9 +258,9 @@ function newLayer() {
   if (locked()) return;
   menu('Add a layer', [
     ['Import audio…', addAudio],
-    ['Browse Apple Loops', browse],
+    [window.tempuWindows ? 'Browse loops' : 'Browse Apple Loops', browse],
     ...voices.map((v) => [
-      (Object.hasOwn(programs, v) ? 'Apple sampler · ' : 'Synth · ') + v,
+      (Object.hasOwn(programs, v) ? (window.tempuWindows ? 'Synth · ' : 'Apple sampler · ') : 'Synth · ') + v,
       () => {
         idx = song.tracks.length;
         ci = 0;

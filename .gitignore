@@ -4,3 +4,5 @@ build/
 *.wav
 __pycache__/
 *.relay
+node_modules/
+dist/

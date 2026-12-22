@@ -1,5 +1,34 @@
 # TEMPU
 
+## Windows 11
+
+The Windows desktop host runs the existing arrangement editor using Electron. On Windows 11 x64, install Node.js 22 or later, then run these commands from PowerShell in the repository folder.
+
+```powershell
+npm.cmd install
+npm.cmd start
+```
+
+To build a portable application folder, first run the smoke test to ensure the Electron runtime is installed.
+
+```powershell
+npm.cmd test
+npm.cmd run smoke
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Windows\Build-Windows.ps1
+```
+
+Launch `build\windows\TEMPU\TEMPU.exe`. Keep the entire TEMPU folder together. The build script refuses to overwrite an existing output folder. Move the previous build aside before rebuilding.
+
+Projects and autosaves are stored under `%APPDATA%\TEMPU`. Portable `.tempu` files use the same format as the Mac version. Use Ctrl for the Command shortcuts described below, and Ctrl+Shift+D for dictation. Select your default microphone and speakers in Windows Settings → System → Sound. Use headphones before enabling monitoring.
+
+The Windows version includes arrangement editing, playback, WAV and MIDI export, audio import, recording, Web MIDI, local dictation through installed Windows desktop speech recognition, Studio Link, and Codex, Claude Code or Ollama connections when installed. Restart TEMPU after changing PATH. Dictation requires a compatible Windows speech language pack.
+
+Windows instruments use synthesized approximations of the Mac sound bank. Voice FX uses an approximate offline pitch processor and basic effects. Live monitoring currently provides dry input with compression and does not apply offline pitch correction. Apple Loops, Apple instruments, the Mac-only music listener, Google Lyria integration and the signed Mac updater are unavailable in this build.
+
+Optional stem separation can use a Python virtual environment at `%APPDATA%\TEMPU\venv`. Install NumPy, PyTorch, Demucs and safetensors there and place the HTDemucs checkpoint in the cache described under **Optional stem separation** below. The separator and external agents require separate installation. No models are downloaded by TEMPU.
+
+The original macOS build instructions and feature descriptions follow.
+
 **Make music with your own coding agent.** A Mac arrangement editor with a conversation beside it. Ask Local AI, Codex or Claude Code for a bass line, pull it apart in the piano roll, then take the session into Logic.
 
 ![TEMPU with the seven layers of Violet Hour, regions on a 16-bar timeline and Studio chat](docs/studio.png)

@@ -33,11 +33,15 @@ def propose(folder, snapshot, plan):
     data = json.dumps(plan).encode()
     if len(data) > 8000000:
         raise ValueError("Proposal exceeds 8 MB.")
-    with tempfile.NamedTemporaryFile(dir=folder) as f:
-        f.write(data)
-        f.flush()
+    # Close the temporary file before linking it on Windows.
+    fd, name = tempfile.mkstemp(dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
         # A second writer must not overwrite an unconsumed edit.
-        os.link(f.name, folder / "proposal.json")
+        os.link(name, folder / "proposal.json")
+    finally:
+        os.unlink(name)
 
 
 def main():
@@ -48,7 +52,10 @@ def main():
     parser.add_argument("--wav", type=Path)
     args = parser.parse_args()
     app = "TEMPU Review" if args.review else "TEMPU"
-    folder = Path.home() / "Library/Application Support" / app / "Studio Link"
+    if sys.platform == "win32":
+        folder = Path(os.environ["APPDATA"]) / app / "Studio Link"
+    else:
+        folder = Path.home() / "Library/Application Support" / app / "Studio Link"
     snap = state(folder)
     action = args.action
     if action == "propose":
